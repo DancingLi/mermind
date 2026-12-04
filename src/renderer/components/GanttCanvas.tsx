@@ -26,6 +26,7 @@ import {
 import { serializeGantt } from '@shared/mermaid/ganttSerializer';
 import type { DiagramTheme } from '../themes/themes';
 import { useAppStore } from '../store/useAppStore';
+import { useCanvasPanZoom } from '../utils/useCanvasPanZoom';
 
 interface GanttCanvasProps {
   ast: GanttAST;
@@ -73,7 +74,7 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
   const setSelection = useAppStore((s) => s.setSelection);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
 
-  const [dayWidth, setDayWidth] = useState(34);
+  const dayWidth = 34;
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(ast.title);
@@ -81,6 +82,22 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
   const inlineInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    zoom,
+    offset,
+    isPanning,
+    handlePanMouseDown,
+    zoomIn,
+    zoomOut,
+    fitToViewport,
+    consumeJustPanned,
+  } = useCanvasPanZoom({
+    viewportRef: containerRef,
+    contentRef,
+    fitViewTrigger,
+  });
 
   useEffect(() => {
     setTitleDraft(ast.title);
@@ -92,10 +109,6 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
       titleInputRef.current.select();
     }
   }, [editingTitle]);
-
-  useEffect(() => {
-    setDayWidth(34);
-  }, [fitViewTrigger]);
 
   // Sync inline edit draft when editingNodeId changes
   useEffect(() => {
@@ -166,7 +179,7 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
     if (!dragState) return;
 
     const onMove = (e: MouseEvent) => {
-      const dx = e.clientX - dragState.startClientX;
+      const dx = (e.clientX - dragState.startClientX) / zoom;
       const deltaDays = Math.round(dx / dayWidth);
       setDragState((prev) => (prev ? { ...prev, deltaDays } : null));
     };
@@ -200,7 +213,7 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [dragState !== null, dayWidth, ast, updateActiveCode]);
+  }, [dragState !== null, dayWidth, zoom, ast, updateActiveCode]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -330,22 +343,39 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
 
   return (
     <div
-      style={{ backgroundColor: theme.canvasBg }}
-      className="relative h-full w-full overflow-hidden"
+      ref={containerRef}
+      tabIndex={0}
+      onMouseDown={handlePanMouseDown}
+      onClick={() => {
+        if (consumeJustPanned()) return;
+        setSelection({});
+        setEditingNodeId(undefined);
+      }}
+      style={{
+        backgroundColor: theme.canvasBg,
+        backgroundImage: `radial-gradient(${theme.dotColor} 1.2px, transparent 1.2px)`,
+        backgroundSize: `${22 * zoom}px ${22 * zoom}px`,
+        backgroundPosition: `${offset.x}px ${offset.y}px`,
+      }}
+      className={[
+        'relative h-full w-full overflow-hidden outline-none select-none',
+        isPanning ? 'cursor-grabbing' : 'cursor-grab',
+      ].join(' ')}
     >
       <div
-        ref={containerRef}
-        tabIndex={0}
-        onClick={() => {
-          setSelection({});
-          setEditingNodeId(undefined);
+        style={{
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
+          transformOrigin: '0 0',
         }}
-        className="h-full w-full overflow-auto outline-none"
+        className="inline-block will-change-transform"
       >
-        <div className="min-w-max p-6 pb-20">
         <div
+          ref={contentRef}
           data-mermind-export="visual-canvas"
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            if (consumeJustPanned()) return;
+            e.stopPropagation();
+          }}
           className="overflow-hidden rounded-2xl border border-[var(--mm-border)] bg-[var(--mm-surface)] shadow-sm"
         >
           {/* Gantt Header Title Bar */}
@@ -668,6 +698,7 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                     >
                       {resolved.isMilestone ? (
                         <div
+                          data-no-pan="true"
                           onMouseDown={(e) => {
                             e.stopPropagation();
                             setSelection({ nodeId: task.uid });
@@ -693,6 +724,7 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                         />
                       ) : (
                         <div
+                          data-no-pan="true"
                           onMouseDown={(e) => {
                             e.stopPropagation();
                             setSelection({ nodeId: task.uid });
@@ -755,37 +787,37 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
         </div>
       </div>
 
-      </div>
-
-      {/* Bottom-left timeline scale controls */}
+      {/* Bottom-left zoom controls */}
       <div
+        data-no-pan="true"
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         className="absolute bottom-4 left-4 z-10 flex items-center gap-1 rounded-xl border border-[var(--mm-border)] bg-[var(--mm-surface)]/95 p-1 shadow-md backdrop-blur"
       >
         <button
           type="button"
-          onClick={() => setDayWidth((w) => Math.max(18, w - 6))}
+          onClick={zoomOut}
           className="rounded-lg p-1.5 text-[var(--mm-text)] hover:bg-[var(--mm-surface-muted)]"
-          title={lang === 'zh' ? '缩小时间轴' : 'Zoom Out Timeline'}
+          title={lang === 'zh' ? '缩小画布' : 'Zoom Out'}
         >
           <ZoomOut className="h-4 w-4" />
         </button>
         <span className="min-w-[44px] text-center text-xs font-medium text-[var(--mm-text-muted)]">
-          {Math.round((dayWidth / 34) * 100)}%
+          {Math.round(zoom * 100)}%
         </span>
         <button
           type="button"
-          onClick={() => setDayWidth((w) => Math.min(64, w + 6))}
+          onClick={zoomIn}
           className="rounded-lg p-1.5 text-[var(--mm-text)] hover:bg-[var(--mm-surface-muted)]"
-          title={lang === 'zh' ? '放大时间轴' : 'Zoom In Timeline'}
+          title={lang === 'zh' ? '放大画布' : 'Zoom In'}
         >
           <ZoomIn className="h-4 w-4" />
         </button>
         <button
           type="button"
-          onClick={() => setDayWidth(34)}
+          onClick={fitToViewport}
           className="rounded-lg p-1.5 text-[var(--mm-text)] hover:bg-[var(--mm-surface-muted)]"
-          title={lang === 'zh' ? '重置缩放' : 'Reset Scale'}
+          title={lang === 'zh' ? '适应画布' : 'Fit View'}
         >
           <Maximize2 className="h-3.5 w-3.5" />
         </button>

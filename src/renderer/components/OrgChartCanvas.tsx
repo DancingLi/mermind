@@ -447,6 +447,8 @@ const OrgChartCanvasInner: React.FC<OrgChartCanvasProps> = ({
         nodeTypes={nodeTypes}
         fitView
         fitViewOptions={{ padding: 0.16, maxZoom: 1.05 }}
+        panOnDrag
+        zoomOnScroll
         nodesConnectable={false}
         onNodeClick={(_e, node) => {
           setSelection({ nodeId: node.id });

@@ -23,6 +23,7 @@ import {
 import { serializeSequence } from '@shared/mermaid/sequenceSerializer';
 import type { DiagramTheme } from '../themes/themes';
 import { useAppStore } from '../store/useAppStore';
+import { useCanvasPanZoom } from '../utils/useCanvasPanZoom';
 
 interface SequenceCanvasProps {
   ast: SequenceAST;
@@ -52,14 +53,25 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
   const setSelection = useAppStore((s) => s.setSelection);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
 
-  const [zoom, setZoom] = useState(1);
   const [inlineDraft, setInlineDraft] = useState('');
   const inlineInputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    setZoom(1);
-  }, [fitViewTrigger]);
+  const {
+    zoom,
+    offset,
+    isPanning,
+    handlePanMouseDown,
+    zoomIn,
+    zoomOut,
+    fitToViewport,
+    consumeJustPanned,
+  } = useCanvasPanZoom({
+    viewportRef: containerRef,
+    contentRef,
+    fitViewTrigger,
+  });
 
   useEffect(() => {
     if (!editingNodeId) return;
@@ -177,31 +189,42 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
 
   return (
     <div
-      style={{ backgroundColor: theme.canvasBg }}
-      className="relative h-full w-full overflow-hidden"
+      ref={containerRef}
+      tabIndex={0}
+      onMouseDown={handlePanMouseDown}
+      onClick={() => {
+        if (consumeJustPanned()) return;
+        setSelection({});
+        setEditingNodeId(undefined);
+      }}
+      style={{
+        backgroundColor: theme.canvasBg,
+        backgroundImage: `radial-gradient(${theme.dotColor} 1.2px, transparent 1.2px)`,
+        backgroundSize: `${22 * zoom}px ${22 * zoom}px`,
+        backgroundPosition: `${offset.x}px ${offset.y}px`,
+      }}
+      className={[
+        'relative h-full w-full overflow-hidden outline-none select-none',
+        isPanning ? 'cursor-grabbing' : 'cursor-grab',
+      ].join(' ')}
     >
       <div
-        ref={containerRef}
-        tabIndex={0}
-        onClick={() => {
-          setSelection({});
-          setEditingNodeId(undefined);
+        style={{
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
+          transformOrigin: '0 0',
         }}
-        className="h-full w-full overflow-auto outline-none"
+        className="inline-block will-change-transform"
       >
-        <div className="flex min-h-full min-w-max items-start justify-center p-8 pb-20">
         <div
-          style={{
-            transform: `scale(${zoom})`,
-            transformOrigin: 'top center',
+          ref={contentRef}
+          data-mermind-export="visual-canvas"
+          onClick={(e) => {
+            if (consumeJustPanned()) return;
+            e.stopPropagation();
           }}
+          style={{ width: boardWidth, minHeight: boardHeight }}
+          className="relative rounded-2xl border border-[var(--mm-border)] bg-[var(--mm-surface)] px-4 py-4 shadow-sm"
         >
-          <div
-            data-mermind-export="visual-canvas"
-            onClick={(e) => e.stopPropagation()}
-            style={{ width: boardWidth, minHeight: boardHeight }}
-            className="relative rounded-2xl border border-[var(--mm-border)] bg-[var(--mm-surface)] px-4 py-4 shadow-sm"
-          >
             {/* Vertical dashed lifelines */}
             <svg
               width={boardWidth}
@@ -624,20 +647,19 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
             })}
           </div>
         </div>
-      </div>
-
-      </div>
 
       {/* Bottom-left zoom controls */}
       <div
+        data-no-pan="true"
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         className="absolute bottom-4 left-4 z-10 flex items-center gap-1 rounded-xl border border-[var(--mm-border)] bg-[var(--mm-surface)]/95 p-1 shadow-md backdrop-blur"
       >
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.1).toFixed(2))))}
+          onClick={zoomOut}
           className="rounded-lg p-1.5 text-[var(--mm-text)] hover:bg-[var(--mm-surface-muted)]"
-          title="Zoom Out"
+          title={lang === 'zh' ? '缩小画布' : 'Zoom Out'}
         >
           <ZoomOut className="h-4 w-4" />
         </button>
@@ -646,17 +668,17 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
         </span>
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.min(2, Number((z + 0.1).toFixed(2))))}
+          onClick={zoomIn}
           className="rounded-lg p-1.5 text-[var(--mm-text)] hover:bg-[var(--mm-surface-muted)]"
-          title="Zoom In"
+          title={lang === 'zh' ? '放大画布' : 'Zoom In'}
         >
           <ZoomIn className="h-4 w-4" />
         </button>
         <button
           type="button"
-          onClick={() => setZoom(1)}
+          onClick={fitToViewport}
           className="rounded-lg p-1.5 text-[var(--mm-text)] hover:bg-[var(--mm-surface-muted)]"
-          title="Reset Zoom"
+          title={lang === 'zh' ? '适应画布' : 'Fit View'}
         >
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
