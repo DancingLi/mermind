@@ -1,5 +1,6 @@
 import React from 'react';
 import { countMindmapNodes } from '@shared/mermaid/mindmapOps';
+import { countOrgChartNodes } from '@shared/mermaid/orgchartOps';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
 import { fmt, getDict } from '../i18n';
 import { DshStatusIndicator } from './DshControls';
@@ -27,6 +28,21 @@ export const StatusBar: React.FC = () => {
       { count: tab.flowchartAst.edges.length },
     )}${pinned > 0 ? ` · ${fmt(dict.statusBar.manualPinned, { count: pinned })}` : ''}`;
     tipText = dict.statusBar.dragTipFlowchart;
+  } else if (kind === 'gantt' && tab.ganttAst) {
+    statsText = `${fmt(dict.statusBar.sections, { count: tab.ganttAst.sections.length })} · ${fmt(
+      dict.statusBar.tasks,
+      { count: tab.ganttAst.tasks.length },
+    )}`;
+    tipText = dict.statusBar.dragTipGantt;
+  } else if (kind === 'sequence' && tab.sequenceAst) {
+    const msgCount = tab.sequenceAst.items.filter((it) => it.type === 'message').length;
+    statsText = `${fmt(dict.statusBar.participants, {
+      count: tab.sequenceAst.participants.length,
+    })} · ${fmt(dict.statusBar.messages, { count: msgCount })}`;
+    tipText = dict.statusBar.dragTipSequence;
+  } else if (kind === 'orgchart' && tab.orgchartAst) {
+    statsText = fmt(dict.statusBar.members, { count: countOrgChartNodes(tab.orgchartAst.root) });
+    tipText = dict.statusBar.dragTipOrgChart;
   } else {
     statsText = tab.detection.rawType;
   }
@@ -42,14 +58,26 @@ export const StatusBar: React.FC = () => {
                 ? 'bg-emerald-500'
                 : kind === 'flowchart'
                   ? 'bg-blue-500'
-                  : 'bg-violet-500',
+                  : kind === 'gantt'
+                    ? 'bg-amber-500'
+                    : kind === 'sequence'
+                      ? 'bg-cyan-500'
+                      : kind === 'orgchart'
+                        ? 'bg-indigo-500'
+                        : 'bg-violet-500',
             ].join(' ')}
           />
           {kind === 'mindmap'
             ? dict.statusBar.mindmap
             : kind === 'flowchart'
               ? dict.statusBar.flowchart
-              : `${dict.statusBar.other} (${tab.detection.rawType})`}
+              : kind === 'gantt'
+                ? dict.statusBar.gantt
+                : kind === 'sequence'
+                  ? dict.statusBar.sequence
+                  : kind === 'orgchart'
+                    ? dict.statusBar.orgchart
+                    : `${dict.statusBar.other} (${tab.detection.rawType})`}
         </span>
         <span>{statsText}</span>
       </div>

@@ -48,12 +48,47 @@ export const DIAGRAM_TEMPLATES: DiagramTemplate[] = [
     },
   },
   {
-    id: 'other-sequence-blank',
-    kind: 'other',
+    id: 'gantt-blank',
+    kind: 'gantt',
+    name: { zh: '空白甘特图', en: 'Blank Gantt Chart' },
+    description: {
+      zh: '极简排期起点，支持可视化拖拽任务条、调整工期与管理分组里程碑',
+      en: 'Minimal schedule starter — drag task bars, resize durations, and manage sections',
+    },
+    code: {
+      zh: `gantt
+  title 项目排期计划
+  dateFormat YYYY-MM-DD
+  axisFormat %m/%d
+
+  section 阶段一
+    需求调研 :a1, 2026-01-01, 5d
+    方案设计 :active, a2, after a1, 4d
+
+  section 阶段二
+    功能开发 :b1, after a2, 7d
+    版本发布 :milestone, m1, after b1, 0d`,
+      en: `gantt
+  title Project Schedule
+  dateFormat YYYY-MM-DD
+  axisFormat %m/%d
+
+  section Phase 1
+    Discovery :a1, 2026-01-01, 5d
+    Design :active, a2, after a1, 4d
+
+  section Phase 2
+    Implementation :b1, after a2, 7d
+    Release :milestone, m1, after b1, 0d`,
+    },
+  },
+  {
+    id: 'sequence-blank',
+    kind: 'sequence',
     name: { zh: '空白时序图', en: 'Blank Sequence Diagram' },
     description: {
-      zh: '极简时序图起点，直接在左侧编辑参与角色与交互消息并实时预览',
-      en: 'Minimal sequence diagram starter — edit participants and messages with live preview',
+      zh: '极简时序图起点，支持可视化增删角色、消息箭头、备注与排序',
+      en: 'Minimal sequence starter — edit participants, arrows, notes, and ordering visually',
     },
     code: {
       zh: `sequenceDiagram
@@ -66,6 +101,31 @@ export const DIAGRAM_TEMPLATES: DiagramTemplate[] = [
   participant B as Actor B
   A->>B: Send message
   B-->>A: Return response`,
+    },
+  },
+  {
+    id: 'orgchart-blank',
+    kind: 'orgchart',
+    name: { zh: '空白组织架构图', en: 'Blank Org Chart' },
+    description: {
+      zh: '极简组织架构起点，按 Tab 添加下级、Enter 添加同级、拖拽调整汇报关系',
+      en: 'Minimal org chart starter — Tab for subordinate, Enter for peer, drag to report',
+    },
+    code: {
+      zh: `%% @orgchart
+flowchart TD
+  CEO["总经理<br/>负责人"]
+  Dept1["研发部<br/>部门负责人"]
+  Dept2["产品部<br/>部门负责人"]
+  CEO --> Dept1
+  CEO --> Dept2`,
+      en: `%% @orgchart
+flowchart TD
+  CEO["CEO<br/>Executive Lead"]
+  Dept1["Engineering<br/>Department Head"]
+  Dept2["Product<br/>Department Head"]
+  CEO --> Dept1
+  CEO --> Dept2`,
     },
   },
   {
@@ -189,11 +249,11 @@ export const DIAGRAM_TEMPLATES: DiagramTemplate[] = [
   },
   {
     id: 'other-sequence',
-    kind: 'other',
-    name: { zh: '时序图示例（原生预览）', en: 'Sequence Diagram (Preview)' },
+    kind: 'sequence',
+    name: { zh: '时序图示例', en: 'Sequence Diagram Example' },
     description: {
-      zh: '展示其他 Mermaid 图表的代码编辑、原生预览与导出能力',
-      en: 'Demonstrates live code preview & export for other Mermaid diagrams',
+      zh: '包含自动编号、角色与多步交互消息，支持可视化与代码双向编辑',
+      en: 'Autonumbered actors and messages with bidirectional visual + code editing',
     },
     code: {
       zh: `sequenceDiagram

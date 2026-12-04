@@ -3,6 +3,8 @@ import type { Node } from '@xyflow/react';
 import {
   AlertCircle,
   ArrowDownToLine,
+  ArrowLeftRight,
+  CalendarRange,
   Check,
   CheckCircle2,
   Copy,
@@ -17,6 +19,7 @@ import {
   Network,
   Printer,
   RefreshCw,
+  Users,
   X,
 } from 'lucide-react';
 import { DIAGRAM_TEMPLATES } from '@shared/mermaid/templates';
@@ -262,7 +265,9 @@ export const TemplateModal: React.FC = () => {
   const setOpen = useAppStore((s) => s.setTemplateModalOpen);
   const lang = useAppStore((s) => s.lang);
   const addNewTab = useAppStore((s) => s.addNewTab);
-  const [filter, setFilter] = useState<'all' | 'mindmap' | 'flowchart' | 'other'>('all');
+  const [filter, setFilter] = useState<
+    'all' | 'mindmap' | 'flowchart' | 'gantt' | 'sequence' | 'orgchart'
+  >('all');
   const dict = getDict(lang);
 
   if (!open) return null;
@@ -296,8 +301,8 @@ export const TemplateModal: React.FC = () => {
           </button>
         </div>
 
-        <div className="mb-4 flex gap-1.5">
-          {(['all', 'mindmap', 'flowchart', 'other'] as const).map((k) => (
+        <div className="mb-4 flex flex-wrap gap-1.5">
+          {(['all', 'mindmap', 'flowchart', 'gantt', 'sequence', 'orgchart'] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -317,7 +322,17 @@ export const TemplateModal: React.FC = () => {
         <div className="grid max-h-[420px] grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2">
           {list.map((tpl) => {
             const Icon =
-              tpl.kind === 'mindmap' ? Network : tpl.kind === 'flowchart' ? GitFork : FileCode;
+              tpl.kind === 'mindmap'
+                ? Network
+                : tpl.kind === 'flowchart'
+                  ? GitFork
+                  : tpl.kind === 'gantt'
+                    ? CalendarRange
+                    : tpl.kind === 'sequence'
+                      ? ArrowLeftRight
+                      : tpl.kind === 'orgchart'
+                        ? Users
+                        : FileCode;
             return (
               <div
                 key={tpl.id}

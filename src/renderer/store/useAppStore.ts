@@ -2,9 +2,12 @@ import { create } from 'zustand';
 import type {
   DiagramDetection,
   FlowchartAST,
+  GanttAST,
   MindmapAST,
   MindmapLayoutMode,
+  OrgChartAST,
   ParseDiagnostic,
+  SequenceAST,
   UpdateState,
 } from '@shared/types';
 import type { DshAttachment, DshImage, DshStatus } from '@shared/dshBridge';
@@ -12,6 +15,9 @@ import { base64Size, MAX_DSH_IMAGES } from '@shared/dshBridge';
 import { detectDiagramKind } from '@shared/mermaid/detect';
 import { parseMindmap } from '@shared/mermaid/mindmapParser';
 import { parseFlowchart } from '@shared/mermaid/flowchartParser';
+import { parseGantt } from '@shared/mermaid/ganttParser';
+import { parseSequence } from '@shared/mermaid/sequenceParser';
+import { parseOrgChart } from '@shared/mermaid/orgchartParser';
 import { getTemplateById } from '@shared/mermaid/templates';
 import type { Language } from '../i18n';
 import type { DiagramThemeId } from '../themes/themes';
@@ -27,6 +33,9 @@ export interface TabDoc {
   detection: DiagramDetection;
   mindmapAst?: MindmapAST;
   flowchartAst?: FlowchartAST;
+  ganttAst?: GanttAST;
+  sequenceAst?: SequenceAST;
+  orgchartAst?: OrgChartAST;
   parseError?: ParseDiagnostic;
   collapsedUids: string[];
   selectedNodeId?: string;
@@ -97,24 +106,31 @@ function savePrefs(prefs: PersistedPrefs): void {
 
 function parseCodeForTab(
   code: string,
-  prevMindmap?: MindmapAST,
-  prevFlowchart?: FlowchartAST,
+  prev?: {
+    mindmapAst?: MindmapAST;
+    flowchartAst?: FlowchartAST;
+    ganttAst?: GanttAST;
+    sequenceAst?: SequenceAST;
+    orgchartAst?: OrgChartAST;
+  },
 ): {
   detection: DiagramDetection;
   mindmapAst?: MindmapAST;
   flowchartAst?: FlowchartAST;
+  ganttAst?: GanttAST;
+  sequenceAst?: SequenceAST;
+  orgchartAst?: OrgChartAST;
   parseError?: ParseDiagnostic;
 } {
   const detection = detectDiagramKind(code);
   if (detection.kind === 'mindmap') {
     const res = parseMindmap(code);
     if (res.ok && res.ast) {
-      return { detection, mindmapAst: res.ast, flowchartAst: undefined, parseError: undefined };
+      return { detection, mindmapAst: res.ast, parseError: undefined };
     }
     return {
       detection,
-      mindmapAst: prevMindmap,
-      flowchartAst: undefined,
+      mindmapAst: prev?.mindmapAst,
       parseError: res.error,
     };
   }
@@ -122,20 +138,53 @@ function parseCodeForTab(
   if (detection.kind === 'flowchart') {
     const res = parseFlowchart(code);
     if (res.ok && res.ast) {
-      return { detection, mindmapAst: undefined, flowchartAst: res.ast, parseError: undefined };
+      return { detection, flowchartAst: res.ast, parseError: undefined };
     }
     return {
       detection,
-      mindmapAst: undefined,
-      flowchartAst: prevFlowchart,
+      flowchartAst: prev?.flowchartAst,
+      parseError: res.error,
+    };
+  }
+
+  if (detection.kind === 'gantt') {
+    const res = parseGantt(code);
+    if (res.ok && res.ast) {
+      return { detection, ganttAst: res.ast, parseError: undefined };
+    }
+    return {
+      detection,
+      ganttAst: prev?.ganttAst,
+      parseError: res.error,
+    };
+  }
+
+  if (detection.kind === 'sequence') {
+    const res = parseSequence(code);
+    if (res.ok && res.ast) {
+      return { detection, sequenceAst: res.ast, parseError: undefined };
+    }
+    return {
+      detection,
+      sequenceAst: prev?.sequenceAst,
+      parseError: res.error,
+    };
+  }
+
+  if (detection.kind === 'orgchart') {
+    const res = parseOrgChart(code);
+    if (res.ok && res.ast) {
+      return { detection, orgchartAst: res.ast, parseError: undefined };
+    }
+    return {
+      detection,
+      orgchartAst: prev?.orgchartAst,
       parseError: res.error,
     };
   }
 
   return {
     detection,
-    mindmapAst: undefined,
-    flowchartAst: undefined,
     parseError: undefined,
   };
 }
@@ -162,6 +211,9 @@ function createTabDoc(args: {
     detection: parsed.detection,
     mindmapAst: parsed.mindmapAst,
     flowchartAst: parsed.flowchartAst,
+    ganttAst: parsed.ganttAst,
+    sequenceAst: parsed.sequenceAst,
+    orgchartAst: parsed.orgchartAst,
     parseError: parsed.parseError,
     collapsedUids: [],
     selectedNodeId: undefined,
@@ -371,7 +423,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         return tab;
       }
 
-      const parsed = parseCodeForTab(nextCode, tab.mindmapAst, tab.flowchartAst);
+      const parsed = parseCodeForTab(nextCode, tab);
       const historyPast =
         pushHistory && tab.code !== nextCode
           ? [...tab.historyPast.slice(-(MAX_HISTORY - 1)), tab.code]
@@ -394,6 +446,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         detection: parsed.detection,
         mindmapAst: parsed.mindmapAst,
         flowchartAst: parsed.flowchartAst,
+        ganttAst: parsed.ganttAst,
+        sequenceAst: parsed.sequenceAst,
+        orgchartAst: parsed.orgchartAst,
         parseError: parsed.parseError,
         collapsedUids: nextCollapsed,
         historyPast,
@@ -427,13 +482,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextTabs = tabs.map((tab) => {
       if (tab.id !== activeTabId || tab.historyPast.length === 0) return tab;
       const previous = tab.historyPast[tab.historyPast.length - 1];
-      const parsed = parseCodeForTab(previous, tab.mindmapAst, tab.flowchartAst);
+      const parsed = parseCodeForTab(previous, tab);
       return {
         ...tab,
         code: previous,
         detection: parsed.detection,
         mindmapAst: parsed.mindmapAst,
         flowchartAst: parsed.flowchartAst,
+        ganttAst: parsed.ganttAst,
+        sequenceAst: parsed.sequenceAst,
+        orgchartAst: parsed.orgchartAst,
         parseError: parsed.parseError,
         historyPast: tab.historyPast.slice(0, -1),
         historyFuture: [tab.code, ...tab.historyFuture.slice(0, MAX_HISTORY - 1)],
@@ -449,13 +507,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextTabs = tabs.map((tab) => {
       if (tab.id !== activeTabId || tab.historyFuture.length === 0) return tab;
       const next = tab.historyFuture[0];
-      const parsed = parseCodeForTab(next, tab.mindmapAst, tab.flowchartAst);
+      const parsed = parseCodeForTab(next, tab);
       return {
         ...tab,
         code: next,
         detection: parsed.detection,
         mindmapAst: parsed.mindmapAst,
         flowchartAst: parsed.flowchartAst,
+        ganttAst: parsed.ganttAst,
+        sequenceAst: parsed.sequenceAst,
+        orgchartAst: parsed.orgchartAst,
         parseError: parsed.parseError,
         historyPast: [...tab.historyPast.slice(-(MAX_HISTORY - 1)), tab.code],
         historyFuture: tab.historyFuture.slice(1),

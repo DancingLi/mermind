@@ -33,8 +33,20 @@ describe('Mermaid diagram detection', () => {
       rawType: 'graph',
     });
     expect(detectDiagramKind('sequenceDiagram\n  Alice->>Bob: Hi')).toEqual({
-      kind: 'other',
+      kind: 'sequence',
       rawType: 'sequenceDiagram',
+    });
+    expect(detectDiagramKind('gantt\n  title Demo')).toEqual({
+      kind: 'gantt',
+      rawType: 'gantt',
+    });
+    expect(detectDiagramKind('%% @orgchart\nflowchart TD\n  A --> B')).toEqual({
+      kind: 'orgchart',
+      rawType: 'orgchart',
+    });
+    expect(detectDiagramKind('erDiagram\n  USER ||--o{ ORDER : places')).toEqual({
+      kind: 'other',
+      rawType: 'erDiagram',
     });
   });
 });

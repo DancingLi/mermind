@@ -10,6 +10,9 @@ import { Toolbar } from './components/Toolbar';
 import { CodeEditor } from './components/CodeEditor';
 import { MindmapCanvas } from './components/MindmapCanvas';
 import { FlowchartCanvas } from './components/FlowchartCanvas';
+import { GanttCanvas } from './components/GanttCanvas';
+import { SequenceCanvas } from './components/SequenceCanvas';
+import { OrgChartCanvas } from './components/OrgChartCanvas';
 import { MermaidPreview } from './components/MermaidPreview';
 import { InspectorPanel } from './components/InspectorPanel';
 import { StatusBar } from './components/StatusBar';
@@ -421,6 +424,50 @@ export const App: React.FC = () => {
           selectedNodeId={tab.selectedNodeId}
           selectedEdgeId={tab.selectedEdgeId}
           selectedSubgraphId={tab.selectedSubgraphId}
+          editingNodeId={tab.editingNodeId}
+          searchQuery={searchQuery}
+          fitViewTrigger={fitViewTrigger}
+          onNodesMeasured={setMeasuredNodes}
+        />
+      );
+    }
+
+    if (tab.detection.kind === 'gantt' && tab.ganttAst) {
+      return (
+        <GanttCanvas
+          key={tab.id}
+          ast={tab.ganttAst}
+          theme={theme}
+          selectedNodeId={tab.selectedNodeId}
+          editingNodeId={tab.editingNodeId}
+          searchQuery={searchQuery}
+          fitViewTrigger={fitViewTrigger}
+        />
+      );
+    }
+
+    if (tab.detection.kind === 'sequence' && tab.sequenceAst) {
+      return (
+        <SequenceCanvas
+          key={tab.id}
+          ast={tab.sequenceAst}
+          theme={theme}
+          selectedNodeId={tab.selectedNodeId}
+          editingNodeId={tab.editingNodeId}
+          searchQuery={searchQuery}
+          fitViewTrigger={fitViewTrigger}
+        />
+      );
+    }
+
+    if (tab.detection.kind === 'orgchart' && tab.orgchartAst) {
+      return (
+        <OrgChartCanvas
+          key={tab.id}
+          ast={tab.orgchartAst}
+          theme={theme}
+          collapsedUids={tab.collapsedUids}
+          selectedNodeId={tab.selectedNodeId}
           editingNodeId={tab.editingNodeId}
           searchQuery={searchQuery}
           fitViewTrigger={fitViewTrigger}

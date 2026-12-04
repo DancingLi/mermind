@@ -1,15 +1,20 @@
 import React from 'react';
 import {
   Box,
+  CalendarRange,
   CornerDownRight,
+  Diamond,
   Download,
   Eye,
   FilePlus2,
   FolderOpen,
+  FolderPlus,
   GitBranch,
+  Hash,
   HelpCircle,
   LayoutGrid,
   Maximize2,
+  MessageSquarePlus,
   Moon,
   Palette,
   PanelLeft,
@@ -18,11 +23,13 @@ import {
   Save,
   Search,
   Sparkles,
+  StickyNote,
   Sun,
   Undo2,
+  UserPlus,
   Wand2,
 } from 'lucide-react';
-import type { FlowchartDirection, MindmapLayoutMode } from '@shared/types';
+import type { FlowchartDirection, MindmapLayoutMode, OrgChartDirection } from '@shared/types';
 import { addMindmapChild, addMindmapSibling } from '@shared/mermaid/mindmapOps';
 import { serializeMindmap } from '@shared/mermaid/mindmapSerializer';
 import {
@@ -32,6 +39,21 @@ import {
   setFlowchartDirection,
 } from '@shared/mermaid/flowchartOps';
 import { serializeFlowchart } from '@shared/mermaid/flowchartSerializer';
+import { addGanttSection, addGanttTask } from '@shared/mermaid/ganttOps';
+import { serializeGantt } from '@shared/mermaid/ganttSerializer';
+import {
+  addSequenceMessage,
+  addSequenceNote,
+  addSequenceParticipant,
+  toggleSequenceAutonumber,
+} from '@shared/mermaid/sequenceOps';
+import { serializeSequence } from '@shared/mermaid/sequenceSerializer';
+import {
+  addOrgChartChild,
+  addOrgChartSibling,
+  setOrgChartDirection,
+} from '@shared/mermaid/orgchartOps';
+import { serializeOrgChart } from '@shared/mermaid/orgchartSerializer';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
 import { getDict } from '../i18n';
 import type { DiagramThemeId } from '../themes/themes';
@@ -75,6 +97,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const dict = getDict(lang);
   const isMindmap = tab.detection.kind === 'mindmap';
   const isFlowchart = tab.detection.kind === 'flowchart';
+  const isGantt = tab.detection.kind === 'gantt';
+  const isSequence = tab.detection.kind === 'sequence';
+  const isOrgChart = tab.detection.kind === 'orgchart';
   const isOther = tab.detection.kind === 'other';
 
   const pinnedCount =
@@ -331,6 +356,222 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               <Wand2 className="h-3.5 w-3.5" />
               <span>{dict.toolbar.autoTidy}</span>
             </button>
+          </>
+        )}
+
+        {/* Gantt context actions */}
+        {isGantt && viewMode === 'visual' && tab.ganttAst && (
+          <>
+            <button
+              type="button"
+              title={lang === 'zh' ? '新增阶段分组' : 'Add Section'}
+              onClick={() => {
+                const { ast: next, newSectionUid } = addGanttSection(
+                  tab.ganttAst!,
+                  lang === 'zh'
+                    ? `阶段 ${tab.ganttAst!.sections.length + 1}`
+                    : `Phase ${tab.ganttAst!.sections.length + 1}`,
+                );
+                updateActiveCode(serializeGantt(next), {
+                  selectNodeId: newSectionUid,
+                  editingNodeId: newSectionUid,
+                });
+              }}
+              className={btnCls}
+            >
+              <FolderPlus className="h-3.5 w-3.5 text-violet-500" />
+              <span>{lang === 'zh' ? '阶段' : 'Section'}</span>
+            </button>
+            <button
+              type="button"
+              title={lang === 'zh' ? '新增任务 (Enter)' : 'Add Task (Enter)'}
+              onClick={() => {
+                const isSec = tab.selectedNodeId?.startsWith('gs_');
+                const { ast: next, newTaskUid } = addGanttTask(tab.ganttAst!, {
+                  label: lang === 'zh' ? '新任务' : 'New Task',
+                  sectionId: isSec ? tab.selectedNodeId : undefined,
+                  afterTaskUid: !isSec ? tab.selectedNodeId : undefined,
+                });
+                updateActiveCode(serializeGantt(next), {
+                  selectNodeId: newTaskUid,
+                  editingNodeId: newTaskUid,
+                });
+              }}
+              className={btnCls}
+            >
+              <CalendarRange className="h-3.5 w-3.5 text-sky-500" />
+              <span>{lang === 'zh' ? '任务' : 'Task'}</span>
+            </button>
+            <button
+              type="button"
+              title={lang === 'zh' ? '新增里程碑' : 'Add Milestone'}
+              onClick={() => {
+                const isSec = tab.selectedNodeId?.startsWith('gs_');
+                const { ast: next, newTaskUid } = addGanttTask(tab.ganttAst!, {
+                  label: lang === 'zh' ? '关键里程碑' : 'Milestone',
+                  sectionId: isSec ? tab.selectedNodeId : undefined,
+                  afterTaskUid: !isSec ? tab.selectedNodeId : undefined,
+                  milestone: true,
+                });
+                updateActiveCode(serializeGantt(next), {
+                  selectNodeId: newTaskUid,
+                  editingNodeId: newTaskUid,
+                });
+              }}
+              className={btnCls}
+            >
+              <Diamond className="h-3.5 w-3.5 text-amber-500" />
+              <span>{lang === 'zh' ? '里程碑' : 'Milestone'}</span>
+            </button>
+          </>
+        )}
+
+        {/* Sequence context actions */}
+        {isSequence && viewMode === 'visual' && tab.sequenceAst && (
+          <>
+            <button
+              type="button"
+              title={lang === 'zh' ? '添加角色' : 'Add Participant'}
+              onClick={() => {
+                const { ast: next, newParticipantUid } = addSequenceParticipant(tab.sequenceAst!, {
+                  alias:
+                    lang === 'zh'
+                      ? `角色 ${tab.sequenceAst!.participants.length + 1}`
+                      : `Actor ${tab.sequenceAst!.participants.length + 1}`,
+                });
+                updateActiveCode(serializeSequence(next), {
+                  selectNodeId: newParticipantUid,
+                  editingNodeId: newParticipantUid,
+                });
+              }}
+              className={btnCls}
+            >
+              <UserPlus className="h-3.5 w-3.5 text-sky-500" />
+              <span>{lang === 'zh' ? '角色' : 'Actor'}</span>
+            </button>
+            <button
+              type="button"
+              title={lang === 'zh' ? '添加消息 (Enter)' : 'Add Message (Enter)'}
+              onClick={() => {
+                const afterItemUid = tab.selectedNodeId?.startsWith('si_')
+                  ? tab.selectedNodeId
+                  : undefined;
+                const { ast: next, newItemUid } = addSequenceMessage(tab.sequenceAst!, {
+                  text: lang === 'zh' ? '新消息' : 'New message',
+                  afterItemUid,
+                });
+                updateActiveCode(serializeSequence(next), {
+                  selectNodeId: newItemUid,
+                  editingNodeId: newItemUid,
+                });
+              }}
+              className={btnCls}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5 text-emerald-500" />
+              <span>{lang === 'zh' ? '消息' : 'Message'}</span>
+            </button>
+            <button
+              type="button"
+              title={lang === 'zh' ? '添加备注' : 'Add Note'}
+              onClick={() => {
+                const afterItemUid = tab.selectedNodeId?.startsWith('si_')
+                  ? tab.selectedNodeId
+                  : undefined;
+                const { ast: next, newItemUid } = addSequenceNote(tab.sequenceAst!, {
+                  text: lang === 'zh' ? '备注说明' : 'Note',
+                  afterItemUid,
+                });
+                updateActiveCode(serializeSequence(next), {
+                  selectNodeId: newItemUid,
+                  editingNodeId: newItemUid,
+                });
+              }}
+              className={btnCls}
+            >
+              <StickyNote className="h-3.5 w-3.5 text-amber-500" />
+              <span>{lang === 'zh' ? '备注' : 'Note'}</span>
+            </button>
+            <button
+              type="button"
+              title={lang === 'zh' ? '切换自动编号 (autonumber)' : 'Toggle Autonumber'}
+              onClick={() => {
+                const next = toggleSequenceAutonumber(tab.sequenceAst!);
+                updateActiveCode(serializeSequence(next));
+              }}
+              className={[
+                btnCls,
+                tab.sequenceAst.autonumber
+                  ? 'bg-[var(--mm-accent-soft)] text-[var(--mm-accent)]'
+                  : '',
+              ].join(' ')}
+            >
+              <Hash className="h-3.5 w-3.5" />
+              <span>{lang === 'zh' ? '自动编号' : 'Number'}</span>
+            </button>
+          </>
+        )}
+
+        {/* Org Chart context actions */}
+        {isOrgChart && viewMode === 'visual' && tab.orgchartAst && (
+          <>
+            <button
+              type="button"
+              title={lang === 'zh' ? '添加下级 (Tab)' : 'Add Subordinate (Tab)'}
+              onClick={() => {
+                const targetId = tab.selectedNodeId ?? tab.orgchartAst!.root.id;
+                const { ast: next, newNodeId } = addOrgChartChild(
+                  tab.orgchartAst!,
+                  targetId,
+                  lang === 'zh' ? '新成员' : 'New Member',
+                  lang === 'zh' ? '职位' : 'Title',
+                );
+                updateActiveCode(serializeOrgChart(next), {
+                  selectNodeId: newNodeId,
+                  editingNodeId: newNodeId,
+                  expandUid: targetId,
+                });
+              }}
+              className={btnCls}
+            >
+              <CornerDownRight className="h-3.5 w-3.5 text-sky-500" />
+              <span>{lang === 'zh' ? '下级' : 'Subordinate'}</span>
+            </button>
+            <button
+              type="button"
+              title={lang === 'zh' ? '添加同级 (Enter)' : 'Add Peer (Enter)'}
+              onClick={() => {
+                const targetId = tab.selectedNodeId ?? tab.orgchartAst!.root.id;
+                const { ast: next, newNodeId } = addOrgChartSibling(
+                  tab.orgchartAst!,
+                  targetId,
+                  lang === 'zh' ? '新成员' : 'New Member',
+                  lang === 'zh' ? '职位' : 'Title',
+                );
+                updateActiveCode(serializeOrgChart(next), {
+                  selectNodeId: newNodeId,
+                  editingNodeId: newNodeId,
+                });
+              }}
+              className={btnCls}
+            >
+              <Plus className="h-3.5 w-3.5 text-emerald-500" />
+              <span>{lang === 'zh' ? '同级' : 'Peer'}</span>
+            </button>
+
+            <select
+              value={tab.orgchartAst.direction}
+              onChange={(e) => {
+                const next = setOrgChartDirection(
+                  tab.orgchartAst!,
+                  e.target.value as OrgChartDirection,
+                );
+                updateActiveCode(serializeOrgChart(next));
+              }}
+              className="h-7 rounded-lg border border-[var(--mm-border)] bg-[var(--mm-bg)] px-1.5 text-xs text-[var(--mm-text)] outline-none"
+            >
+              <option value="TD">{lang === 'zh' ? '纵向架构 (TD)' : 'Top → Down (TD)'}</option>
+              <option value="LR">{lang === 'zh' ? '横向架构 (LR)' : 'Left → Right (LR)'}</option>
+            </select>
           </>
         )}
       </div>

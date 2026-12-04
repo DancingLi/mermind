@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
+  CalendarRange,
   FileCode2,
   GitFork,
   Loader2,
@@ -9,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Square,
+  Users,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
@@ -66,7 +69,13 @@ export const TitleBar: React.FC = () => {
                 ? Network
                 : t.detection.kind === 'flowchart'
                   ? GitFork
-                  : FileCode2;
+                  : t.detection.kind === 'gantt'
+                    ? CalendarRange
+                    : t.detection.kind === 'sequence'
+                      ? ArrowLeftRight
+                      : t.detection.kind === 'orgchart'
+                        ? Users
+                        : FileCode2;
             return (
               <div
                 key={t.id}

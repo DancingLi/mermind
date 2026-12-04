@@ -44,6 +44,7 @@ import { serializeFlowchart } from '@shared/mermaid/flowchartSerializer';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
 import { getDict } from '../i18n';
 import { COLOR_SWATCHES } from '../themes/themes';
+import { ExtendedInspectors } from './ExtendedInspectors';
 
 const MINDMAP_SHAPES: MindmapShape[] = [
   'default',
@@ -720,5 +721,5 @@ export const InspectorPanel: React.FC = () => {
     );
   }
 
-  return null;
+  return <ExtendedInspectors />;
 };

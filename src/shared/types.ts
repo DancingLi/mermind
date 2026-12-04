@@ -1,6 +1,6 @@
 import type { DshImage, DshSendRequest, DshSendResult, DshStatus } from './dshBridge';
 
-export type DiagramKind = 'mindmap' | 'flowchart' | 'other';
+export type DiagramKind = 'mindmap' | 'flowchart' | 'gantt' | 'sequence' | 'orgchart' | 'other';
 
 export interface DiagramDetection {
   kind: DiagramKind;
@@ -113,6 +113,121 @@ export interface FlowchartAST {
   edges: FlowchartEdge[];
   subgraphs: FlowchartSubgraph[];
   classDefs: FlowchartClassDef[];
+  extraLines: string[];
+  warnings: ParseDiagnostic[];
+}
+
+export type GanttTaskTag = 'done' | 'active' | 'crit' | 'milestone';
+
+export interface GanttTask {
+  uid: string;
+  id?: string;
+  label: string;
+  sectionId?: string;
+  tags: GanttTaskTag[];
+  startDate?: string;
+  afterId?: string;
+  duration: string;
+  endDate?: string;
+  lineNumber?: number;
+}
+
+export interface GanttSection {
+  uid: string;
+  title: string;
+  lineNumber?: number;
+}
+
+export interface GanttAST {
+  kind: 'gantt';
+  leadingLines: string[];
+  title: string;
+  dateFormat: string;
+  axisFormat?: string;
+  excludes?: string;
+  todayMarker?: string;
+  sections: GanttSection[];
+  tasks: GanttTask[];
+  extraLines: string[];
+  warnings: ParseDiagnostic[];
+}
+
+export type SequenceParticipantKind = 'participant' | 'actor';
+
+export interface SequenceParticipant {
+  uid: string;
+  id: string;
+  alias?: string;
+  kind: SequenceParticipantKind;
+  explicit: boolean;
+  lineNumber?: number;
+}
+
+export type SequenceArrowType =
+  | '->>'
+  | '-->>'
+  | '->'
+  | '-->'
+  | '-x'
+  | '--x'
+  | '-)'
+  | '--)'
+  | '<<->>'
+  | '<<-->>';
+
+export type SequenceNotePlacement = 'left of' | 'right of' | 'over';
+
+export type SequenceItem =
+  | {
+      type: 'message';
+      uid: string;
+      from: string;
+      to: string;
+      arrow: SequenceArrowType;
+      activate?: '+' | '-';
+      text: string;
+      lineNumber?: number;
+    }
+  | {
+      type: 'note';
+      uid: string;
+      placement: SequenceNotePlacement;
+      actors: string[];
+      text: string;
+      lineNumber?: number;
+    }
+  | {
+      type: 'raw';
+      uid: string;
+      raw: string;
+      lineNumber?: number;
+    };
+
+export interface SequenceAST {
+  kind: 'sequence';
+  leadingLines: string[];
+  autonumber: boolean;
+  participants: SequenceParticipant[];
+  items: SequenceItem[];
+  warnings: ParseDiagnostic[];
+}
+
+export type OrgChartDirection = 'TD' | 'LR';
+
+export interface OrgChartNode {
+  id: string;
+  name: string;
+  role?: string;
+  style?: NodeVisualStyle;
+  children: OrgChartNode[];
+  lineNumber?: number;
+}
+
+export interface OrgChartAST {
+  kind: 'orgchart';
+  direction: OrgChartDirection;
+  leadingLines: string[];
+  root: OrgChartNode;
   extraLines: string[];
   warnings: ParseDiagnostic[];
 }

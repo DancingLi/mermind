@@ -49,7 +49,19 @@ export async function captureDiagramAsSvg(options: ExportCaptureOptions): Promis
   // 2. Capture React Flow viewport with tight bounding-box fit
   const viewport = document.querySelector<HTMLElement>('.react-flow__viewport');
   if (!viewport) {
-    throw new Error('No diagram viewport available to export');
+    // 3. Fallback: custom visual canvas (Gantt / Sequence)
+    const customCanvas = document.querySelector<HTMLElement>('[data-mermind-export="visual-canvas"]');
+    if (!customCanvas) {
+      throw new Error('No diagram viewport available to export');
+    }
+    const width = Math.max(480, Math.ceil(customCanvas.scrollWidth + 32));
+    const height = Math.max(320, Math.ceil(customCanvas.scrollHeight + 32));
+    const dataUrl = await toSvg(customCanvas, {
+      backgroundColor: options.backgroundColor,
+      width,
+      height,
+    });
+    return decodeSvgDataUrl(dataUrl);
   }
 
   const padding = 48;
@@ -102,7 +114,18 @@ export async function captureDiagramAsPngDataUrl(options: ExportCaptureOptions):
 
   const viewport = document.querySelector<HTMLElement>('.react-flow__viewport');
   if (!viewport) {
-    throw new Error('No diagram viewport available to export');
+    const customCanvas = document.querySelector<HTMLElement>('[data-mermind-export="visual-canvas"]');
+    if (!customCanvas) {
+      throw new Error('No diagram viewport available to export');
+    }
+    const width = Math.max(480, Math.ceil(customCanvas.scrollWidth + 32));
+    const height = Math.max(320, Math.ceil(customCanvas.scrollHeight + 32));
+    return await toPng(customCanvas, {
+      backgroundColor: options.backgroundColor,
+      pixelRatio: scale,
+      width,
+      height,
+    });
   }
 
   const padding = 48;
