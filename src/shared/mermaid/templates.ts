@@ -129,6 +129,49 @@ flowchart TD
     },
   },
   {
+    id: 'network-blank',
+    kind: 'network',
+    name: { zh: '空白关系网络图', en: 'Blank Network Graph' },
+    description: {
+      zh: '自由拓扑关系图，支持环形与跨分支无向直连、连线文字标注及画布自由排布',
+      en: 'Freeform concept & network graph — 360° straight links, edge labels, cycles, and free layout',
+    },
+    code: {
+      zh: `%% @network
+graph TD
+  A((核心概念))
+  B((概念 B))
+  C((概念 C))
+  D((概念 D))
+  A --- B
+  A --- C
+  B ---|关系说明| C
+  B --- D
+  C --- D
+  %% @size A:lg
+  %% @pos A:225,80
+  %% @pos B:90,250
+  %% @pos C:390,250
+  %% @pos D:240,400`,
+      en: `%% @network
+graph TD
+  A((Core Idea))
+  B((Concept B))
+  C((Concept C))
+  D((Concept D))
+  A --- B
+  A --- C
+  B ---|Relation| C
+  B --- D
+  C --- D
+  %% @size A:lg
+  %% @pos A:225,80
+  %% @pos B:90,250
+  %% @pos C:390,250
+  %% @pos D:240,400`,
+    },
+  },
+  {
     id: 'mindmap-product',
     kind: 'mindmap',
     name: { zh: '产品规划思维导图', en: 'Product Roadmap Mindmap' },

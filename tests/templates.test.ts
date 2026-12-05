@@ -6,20 +6,23 @@ import { parseFlowchart } from '../src/shared/mermaid/flowchartParser';
 import { parseGantt } from '../src/shared/mermaid/ganttParser';
 import { parseSequence } from '../src/shared/mermaid/sequenceParser';
 import { parseOrgChart } from '../src/shared/mermaid/orgchartParser';
+import { parseNetwork } from '../src/shared/mermaid/networkParser';
 
 describe('DIAGRAM_TEMPLATES', () => {
-  it('includes blank templates for mindmap, flowchart, gantt, sequence, and orgchart', () => {
+  it('includes blank templates for mindmap, flowchart, gantt, sequence, orgchart, and network', () => {
     const ids = DIAGRAM_TEMPLATES.map((t) => t.id);
     expect(ids).toContain('mindmap-blank');
     expect(ids).toContain('flowchart-blank');
     expect(ids).toContain('gantt-blank');
     expect(ids).toContain('sequence-blank');
     expect(ids).toContain('orgchart-blank');
+    expect(ids).toContain('network-blank');
 
     expect(getTemplateById('flowchart-blank').kind).toBe('flowchart');
     expect(getTemplateById('gantt-blank').kind).toBe('gantt');
     expect(getTemplateById('sequence-blank').kind).toBe('sequence');
     expect(getTemplateById('orgchart-blank').kind).toBe('orgchart');
+    expect(getTemplateById('network-blank').kind).toBe('network');
   });
 
   it('every template detects and parses cleanly in both zh and en', () => {
@@ -48,6 +51,11 @@ describe('DIAGRAM_TEMPLATES', () => {
           const parsed = parseOrgChart(code);
           expect(parsed.ok).toBe(true);
           expect(parsed.ast?.root.children.length).toBeGreaterThanOrEqual(2);
+        } else if (tpl.kind === 'network') {
+          const parsed = parseNetwork(code);
+          expect(parsed.ok).toBe(true);
+          expect(parsed.ast?.nodes.length).toBeGreaterThanOrEqual(4);
+          expect(parsed.ast?.edges.length).toBeGreaterThanOrEqual(4);
         }
       }
     }

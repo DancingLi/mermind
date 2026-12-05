@@ -10,6 +10,7 @@ import {
   Network,
   Plus,
   RefreshCw,
+  Share2,
   Square,
   Users,
   X,
@@ -75,7 +76,9 @@ export const TitleBar: React.FC = () => {
                       ? ArrowLeftRight
                       : t.detection.kind === 'orgchart'
                         ? Users
-                        : FileCode2;
+                        : t.detection.kind === 'network'
+                          ? Share2
+                          : FileCode2;
             return (
               <div
                 key={t.id}

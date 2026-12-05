@@ -1,6 +1,6 @@
 import type { DshImage, DshSendRequest, DshSendResult, DshStatus } from './dshBridge';
 
-export type DiagramKind = 'mindmap' | 'flowchart' | 'gantt' | 'sequence' | 'orgchart' | 'other';
+export type DiagramKind = 'mindmap' | 'flowchart' | 'gantt' | 'sequence' | 'orgchart' | 'network' | 'other';
 
 export interface DiagramDetection {
   kind: DiagramKind;
@@ -228,6 +228,50 @@ export interface OrgChartAST {
   direction: OrgChartDirection;
   leadingLines: string[];
   root: OrgChartNode;
+  extraLines: string[];
+  warnings: ParseDiagnostic[];
+}
+
+export type NetworkNodeSize = 'sm' | 'md' | 'lg';
+
+export type NetworkNodeShape = 'circle' | 'oval' | 'rounded' | 'rect';
+
+export type NetworkEdgeStyle =
+  | 'line'
+  | 'dotted-line'
+  | 'thick-line'
+  | 'arrow'
+  | 'dotted-arrow'
+  | 'thick-arrow'
+  | 'bi-arrow';
+
+export interface NetworkNode {
+  id: string;
+  label: string;
+  shape: NetworkNodeShape;
+  size: NetworkNodeSize;
+  style?: NodeVisualStyle;
+  manualPosition?: { x: number; y: number };
+  lineNumber?: number;
+}
+
+export interface NetworkEdge {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+  edgeStyle: NetworkEdgeStyle;
+  color?: string;
+  lineNumber?: number;
+}
+
+export interface NetworkAST {
+  kind: 'network';
+  keyword: 'graph' | 'flowchart';
+  direction: FlowchartDirection;
+  leadingLines: string[];
+  nodes: NetworkNode[];
+  edges: NetworkEdge[];
   extraLines: string[];
   warnings: ParseDiagnostic[];
 }

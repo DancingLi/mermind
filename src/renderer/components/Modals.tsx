@@ -19,6 +19,7 @@ import {
   Network,
   Printer,
   RefreshCw,
+  Share2,
   Users,
   X,
 } from 'lucide-react';
@@ -266,7 +267,7 @@ export const TemplateModal: React.FC = () => {
   const lang = useAppStore((s) => s.lang);
   const addNewTab = useAppStore((s) => s.addNewTab);
   const [filter, setFilter] = useState<
-    'all' | 'mindmap' | 'flowchart' | 'gantt' | 'sequence' | 'orgchart'
+    'all' | 'mindmap' | 'flowchart' | 'gantt' | 'sequence' | 'orgchart' | 'network'
   >('all');
   const dict = getDict(lang);
 
@@ -302,7 +303,7 @@ export const TemplateModal: React.FC = () => {
         </div>
 
         <div className="mb-4 flex flex-wrap gap-1.5">
-          {(['all', 'mindmap', 'flowchart', 'gantt', 'sequence', 'orgchart'] as const).map((k) => (
+          {(['all', 'mindmap', 'flowchart', 'gantt', 'sequence', 'orgchart', 'network'] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -332,7 +333,9 @@ export const TemplateModal: React.FC = () => {
                       ? ArrowLeftRight
                       : tpl.kind === 'orgchart'
                         ? Users
-                        : FileCode;
+                        : tpl.kind === 'network'
+                          ? Share2
+                          : FileCode;
             return (
               <div
                 key={tpl.id}

@@ -20,6 +20,7 @@ export function detectDiagramKind(code: string): DiagramDetection {
 
   let inInitBlock = false;
   let hasOrgChartMarker = false;
+  let hasNetworkMarker = false;
   for (; i < lines.length; i++) {
     const trimmed = lines[i].trim();
     if (!trimmed) continue;
@@ -43,6 +44,11 @@ export function detectDiagramKind(code: string): DiagramDetection {
       continue;
     }
 
+    if (/^%%\s*@network\b/i.test(trimmed)) {
+      hasNetworkMarker = true;
+      continue;
+    }
+
     if (trimmed.startsWith('%%')) continue;
 
     // Found the first semantic diagram declaration line
@@ -54,6 +60,9 @@ export function detectDiagramKind(code: string): DiagramDetection {
     if (flowMatch) {
       if (hasOrgChartMarker) {
         return { kind: 'orgchart', rawType: 'orgchart' };
+      }
+      if (hasNetworkMarker) {
+        return { kind: 'network', rawType: 'network' };
       }
       return { kind: 'flowchart', rawType: flowMatch[1].toLowerCase() };
     }

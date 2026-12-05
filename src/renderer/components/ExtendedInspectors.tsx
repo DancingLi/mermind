@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import type {
   GanttTaskTag,
+  NetworkEdgeStyle,
+  NetworkNodeShape,
+  NetworkNodeSize,
   NodeVisualStyle,
   SequenceArrowType,
   SequenceNotePlacement,
@@ -56,6 +59,17 @@ import {
   updateOrgChartNode,
 } from '@shared/mermaid/orgchartOps';
 import { serializeOrgChart } from '@shared/mermaid/orgchartSerializer';
+import {
+  addNetworkNode,
+  deleteNetworkEdge,
+  deleteNetworkNode,
+  findNetworkEdge,
+  findNetworkNode,
+  updateNetworkEdge,
+  updateNetworkNode,
+} from '@shared/mermaid/networkOps';
+import { serializeNetwork } from '@shared/mermaid/networkSerializer';
+import { computeNetworkPositions, pickOpenPositionNear } from '../utils/networkLayout';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
 import { getDict } from '../i18n';
 import { COLOR_SWATCHES } from '../themes/themes';
@@ -1157,6 +1171,314 @@ export const ExtendedInspectors: React.FC = () => {
         </div>
       </div>
     );
+  }
+
+  // ================================================================
+  // 4. Network / Concept Graph Inspector (Node or Edge)
+  // ================================================================
+  if (tab.detection.kind === 'network' && tab.networkAst) {
+    const ast = tab.networkAst;
+
+    // 4a. Network Node Inspector
+    if (tab.selectedNodeId) {
+      const node = findNetworkNode(ast, tab.selectedNodeId);
+      if (!node) return null;
+
+      const applyStyle = (patch: NodeVisualStyle | undefined) => {
+        const next = updateNetworkNode(ast, node.id, { style: patch });
+        updateActiveCode(serializeNetwork(next), { selectNodeId: node.id });
+      };
+
+      const sizeOptions: Array<{ id: NetworkNodeSize; zh: string; en: string }> = [
+        { id: 'sm', zh: '小 (S)', en: 'Small' },
+        { id: 'md', zh: '中 (M)', en: 'Medium' },
+        { id: 'lg', zh: '大 (L)', en: 'Large' },
+      ];
+
+      const shapeOptions: Array<{ id: NetworkNodeShape; zh: string; en: string }> = [
+        { id: 'circle', zh: '圆形', en: 'Circle' },
+        { id: 'oval', zh: '椭圆', en: 'Oval' },
+        { id: 'rounded', zh: '圆角', en: 'Rounded' },
+        { id: 'rect', zh: '矩形', en: 'Rect' },
+      ];
+
+      return (
+        <div className="absolute right-4 top-4 z-20 w-[264px] rounded-2xl border border-[var(--mm-border)] bg-[var(--mm-surface)]/95 p-3.5 shadow-xl backdrop-blur-md">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--mm-text-muted)]">
+              {lang === 'zh' ? '网络节点属性' : 'Network Node'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelection({})}
+              className="rounded-lg p-1 text-[var(--mm-text-muted)] hover:bg-[var(--mm-surface-muted)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <div>
+              <label className="mb-1 block font-medium text-[var(--mm-text-muted)]">
+                {dict.inspector.label}
+              </label>
+              <input
+                type="text"
+                value={node.label}
+                onChange={(e) => {
+                  const next = updateNetworkNode(ast, node.id, { label: e.target.value });
+                  updateActiveCode(serializeNetwork(next), { pushHistory: false, selectNodeId: node.id });
+                }}
+                className="w-full rounded-lg border border-[var(--mm-border)] bg-[var(--mm-bg)] px-2.5 py-1.5 text-xs text-[var(--mm-text)] outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block font-medium text-[var(--mm-text-muted)]">
+                {lang === 'zh' ? '节点大小' : 'Node Size'}
+              </label>
+              <div className="grid grid-cols-3 gap-1">
+                {sizeOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      const next = updateNetworkNode(ast, node.id, { size: opt.id });
+                      updateActiveCode(serializeNetwork(next), { selectNodeId: node.id });
+                    }}
+                    className={[
+                      'rounded-lg border px-2 py-1 text-[11px] font-medium transition',
+                      node.size === opt.id
+                        ? 'border-sky-500 bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                        : 'border-[var(--mm-border)] text-[var(--mm-text-muted)] hover:bg-[var(--mm-surface-muted)]',
+                    ].join(' ')}
+                  >
+                    {lang === 'zh' ? opt.zh : opt.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-medium text-[var(--mm-text-muted)]">
+                {dict.inspector.shape}
+              </label>
+              <div className="grid grid-cols-2 gap-1">
+                {shapeOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      const next = updateNetworkNode(ast, node.id, { shape: opt.id });
+                      updateActiveCode(serializeNetwork(next), { selectNodeId: node.id });
+                    }}
+                    className={[
+                      'rounded-lg border px-2 py-1 text-[11px] font-medium transition',
+                      node.shape === opt.id
+                        ? 'border-sky-500 bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                        : 'border-[var(--mm-border)] text-[var(--mm-text-muted)] hover:bg-[var(--mm-surface-muted)]',
+                    ].join(' ')}
+                  >
+                    {lang === 'zh' ? opt.zh : opt.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="font-medium text-[var(--mm-text-muted)]">
+                  {dict.inspector.colors}
+                </label>
+                {node.style && (
+                  <button
+                    type="button"
+                    onClick={() => applyStyle(undefined)}
+                    className="inline-flex items-center gap-1 text-[11px] text-[var(--mm-text-muted)] hover:text-[var(--mm-text)]"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    {dict.inspector.resetStyle}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {COLOR_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.name}
+                    type="button"
+                    title={sw.name}
+                    onClick={() =>
+                      applyStyle({ fill: sw.fill, stroke: sw.stroke, color: sw.color })
+                    }
+                    style={{ backgroundColor: sw.fill, borderColor: sw.stroke }}
+                    className="h-6 w-full rounded-md border-2 transition hover:scale-105"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 border-t border-[var(--mm-border)] pt-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const positions = computeNetworkPositions(ast, false);
+                  const pos = pickOpenPositionNear(ast, node.id, positions);
+                  const { ast: next, newNodeId } = addNetworkNode(ast, {
+                    label: lang === 'zh' ? '新概念' : 'New Idea',
+                    position: pos,
+                    connectFromId: node.id,
+                    edgeStyle: 'line',
+                  });
+                  updateActiveCode(serializeNetwork(next), {
+                    selectNodeId: newNodeId,
+                    editingNodeId: newNodeId,
+                  });
+                }}
+                className="flex items-center justify-center gap-1 rounded-lg border border-[var(--mm-border)] px-2 py-1.5 font-medium hover:bg-[var(--mm-surface-muted)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {lang === 'zh' ? '关联节点' : 'Link Node'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { ast: next, nextSelectId } = deleteNetworkNode(ast, node.id);
+                  updateActiveCode(serializeNetwork(next), {
+                    selectNodeId: nextSelectId,
+                    clearSelection: !nextSelectId,
+                  });
+                }}
+                className="flex items-center justify-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 font-medium text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {dict.inspector.deleteNode}
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 4b. Network Edge Inspector
+    if (tab.selectedEdgeId) {
+      const edge = findNetworkEdge(ast, tab.selectedEdgeId);
+      if (!edge) return null;
+
+      const lineStyles: Array<{ id: NetworkEdgeStyle; zh: string; en: string }> = [
+        { id: 'line', zh: '实线 ---', en: 'Solid ---' },
+        { id: 'dotted-line', zh: '虚线 -.-', en: 'Dashed -.-' },
+        { id: 'thick-line', zh: '粗线 ===', en: 'Thick ===' },
+      ];
+
+      return (
+        <div className="absolute right-4 top-4 z-20 w-[264px] rounded-2xl border border-[var(--mm-border)] bg-[var(--mm-surface)]/95 p-3.5 shadow-xl backdrop-blur-md">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--mm-text-muted)]">
+              {lang === 'zh' ? '连线属性' : 'Link Properties'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelection({})}
+              className="rounded-lg p-1 text-[var(--mm-text-muted)] hover:bg-[var(--mm-surface-muted)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <div>
+              <label className="mb-1 block font-medium text-[var(--mm-text-muted)]">
+                {lang === 'zh' ? '连线文字标注' : 'Edge Label'}
+              </label>
+              <input
+                type="text"
+                value={edge.label ?? ''}
+                placeholder={lang === 'zh' ? '双击连线或在此输入说明...' : 'Relationship label...'}
+                onChange={(e) => {
+                  const next = updateNetworkEdge(ast, edge.id, { label: e.target.value });
+                  updateActiveCode(serializeNetwork(next), { pushHistory: false });
+                }}
+                className="w-full rounded-lg border border-[var(--mm-border)] bg-[var(--mm-bg)] px-2.5 py-1.5 text-xs text-[var(--mm-text)] outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block font-medium text-[var(--mm-text-muted)]">
+                {lang === 'zh' ? '线条样式' : 'Line Style'}
+              </label>
+              <div className="grid grid-cols-3 gap-1">
+                {lineStyles.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => {
+                      const next = updateNetworkEdge(ast, edge.id, { edgeStyle: st.id });
+                      updateActiveCode(serializeNetwork(next));
+                    }}
+                    className={[
+                      'rounded-lg border px-1.5 py-1 text-[11px] font-medium transition',
+                      edge.edgeStyle === st.id
+                        ? 'border-sky-500 bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                        : 'border-[var(--mm-border)] text-[var(--mm-text-muted)] hover:bg-[var(--mm-surface-muted)]',
+                    ].join(' ')}
+                  >
+                    {lang === 'zh' ? st.zh : st.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="font-medium text-[var(--mm-text-muted)]">
+                  {lang === 'zh' ? '连线颜色' : 'Line Color'}
+                </label>
+                {edge.color && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = updateNetworkEdge(ast, edge.id, { color: undefined });
+                      updateActiveCode(serializeNetwork(next));
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] text-[var(--mm-text-muted)] hover:text-[var(--mm-text)]"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    {dict.inspector.resetStyle}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {COLOR_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.name}
+                    type="button"
+                    title={sw.name}
+                    onClick={() => {
+                      const next = updateNetworkEdge(ast, edge.id, { color: sw.stroke });
+                      updateActiveCode(serializeNetwork(next));
+                    }}
+                    style={{ backgroundColor: sw.stroke, borderColor: sw.stroke }}
+                    className="h-5 w-full rounded-md border transition hover:scale-105"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = deleteNetworkEdge(ast, edge.id);
+                updateActiveCode(serializeNetwork(next), { clearSelection: true });
+              }}
+              className="flex w-full items-center justify-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 font-medium text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {dict.inspector.deleteEdge}
+            </button>
+          </div>
+        </div>
+      );
+    }
   }
 
   return null;

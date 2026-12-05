@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Box,
   CalendarRange,
+  CirclePlus,
   CornerDownRight,
   Diamond,
   Download,
@@ -54,6 +55,12 @@ import {
   setOrgChartDirection,
 } from '@shared/mermaid/orgchartOps';
 import { serializeOrgChart } from '@shared/mermaid/orgchartSerializer';
+import {
+  addNetworkNode,
+  clearAllNetworkManualPositions,
+} from '@shared/mermaid/networkOps';
+import { serializeNetwork } from '@shared/mermaid/networkSerializer';
+import { computeNetworkPositions, pickOpenPositionNear } from '../utils/networkLayout';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
 import { getDict } from '../i18n';
 import type { DiagramThemeId } from '../themes/themes';
@@ -100,6 +107,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const isGantt = tab.detection.kind === 'gantt';
   const isSequence = tab.detection.kind === 'sequence';
   const isOrgChart = tab.detection.kind === 'orgchart';
+  const isNetwork = tab.detection.kind === 'network';
   const isOther = tab.detection.kind === 'other';
 
   const pinnedCount =
@@ -572,6 +580,54 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               <option value="TD">{lang === 'zh' ? '纵向架构 (TD)' : 'Top → Down (TD)'}</option>
               <option value="LR">{lang === 'zh' ? '横向架构 (LR)' : 'Left → Right (LR)'}</option>
             </select>
+          </>
+        )}
+
+        {/* Network / Concept Graph context actions */}
+        {isNetwork && viewMode === 'visual' && tab.networkAst && (
+          <>
+            <button
+              type="button"
+              title={lang === 'zh' ? '新增节点 (Tab 或双击画布)' : 'Add Node (Tab or double-click canvas)'}
+              onClick={() => {
+                const ast = tab.networkAst!;
+                const anchorId = tab.selectedNodeId;
+                const positions = computeNetworkPositions(ast, false);
+                const pos = anchorId
+                  ? pickOpenPositionNear(ast, anchorId, positions)
+                  : ast.nodes[0]
+                    ? pickOpenPositionNear(ast, ast.nodes[0].id, positions)
+                    : { x: 200, y: 200 };
+                const { ast: next, newNodeId } = addNetworkNode(ast, {
+                  label: lang === 'zh' ? '新概念' : 'New Idea',
+                  position: pos,
+                  connectFromId: anchorId,
+                  edgeStyle: 'line',
+                });
+                updateActiveCode(serializeNetwork(next), {
+                  selectNodeId: newNodeId,
+                  editingNodeId: newNodeId,
+                });
+              }}
+              className={btnCls}
+            >
+              <CirclePlus className="h-3.5 w-3.5 text-teal-500" />
+              <span>{lang === 'zh' ? '节点' : 'Node'}</span>
+            </button>
+
+            <button
+              type="button"
+              title={lang === 'zh' ? '按拓扑关系自动整理有机排布' : 'Auto-arrange organic network layout'}
+              onClick={() => {
+                const next = clearAllNetworkManualPositions(tab.networkAst!);
+                updateActiveCode(serializeNetwork(next));
+                triggerFitView();
+              }}
+              className={btnCls}
+            >
+              <Wand2 className="h-3.5 w-3.5 text-sky-500" />
+              <span>{dict.toolbar.autoTidy}</span>
+            </button>
           </>
         )}
       </div>

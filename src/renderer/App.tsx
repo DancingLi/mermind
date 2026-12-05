@@ -13,6 +13,7 @@ import { FlowchartCanvas } from './components/FlowchartCanvas';
 import { GanttCanvas } from './components/GanttCanvas';
 import { SequenceCanvas } from './components/SequenceCanvas';
 import { OrgChartCanvas } from './components/OrgChartCanvas';
+import { NetworkCanvas } from './components/NetworkCanvas';
 import { MermaidPreview } from './components/MermaidPreview';
 import { InspectorPanel } from './components/InspectorPanel';
 import { StatusBar } from './components/StatusBar';
@@ -468,6 +469,22 @@ export const App: React.FC = () => {
           theme={theme}
           collapsedUids={tab.collapsedUids}
           selectedNodeId={tab.selectedNodeId}
+          editingNodeId={tab.editingNodeId}
+          searchQuery={searchQuery}
+          fitViewTrigger={fitViewTrigger}
+          onNodesMeasured={setMeasuredNodes}
+        />
+      );
+    }
+
+    if (tab.detection.kind === 'network' && tab.networkAst) {
+      return (
+        <NetworkCanvas
+          key={tab.id}
+          ast={tab.networkAst}
+          theme={theme}
+          selectedNodeId={tab.selectedNodeId}
+          selectedEdgeId={tab.selectedEdgeId}
           editingNodeId={tab.editingNodeId}
           searchQuery={searchQuery}
           fitViewTrigger={fitViewTrigger}

@@ -5,6 +5,7 @@ import type {
   GanttAST,
   MindmapAST,
   MindmapLayoutMode,
+  NetworkAST,
   OrgChartAST,
   ParseDiagnostic,
   SequenceAST,
@@ -18,6 +19,7 @@ import { parseFlowchart } from '@shared/mermaid/flowchartParser';
 import { parseGantt } from '@shared/mermaid/ganttParser';
 import { parseSequence } from '@shared/mermaid/sequenceParser';
 import { parseOrgChart } from '@shared/mermaid/orgchartParser';
+import { parseNetwork } from '@shared/mermaid/networkParser';
 import { getTemplateById } from '@shared/mermaid/templates';
 import type { Language } from '../i18n';
 import type { DiagramThemeId } from '../themes/themes';
@@ -36,6 +38,7 @@ export interface TabDoc {
   ganttAst?: GanttAST;
   sequenceAst?: SequenceAST;
   orgchartAst?: OrgChartAST;
+  networkAst?: NetworkAST;
   parseError?: ParseDiagnostic;
   collapsedUids: string[];
   selectedNodeId?: string;
@@ -112,6 +115,7 @@ function parseCodeForTab(
     ganttAst?: GanttAST;
     sequenceAst?: SequenceAST;
     orgchartAst?: OrgChartAST;
+    networkAst?: NetworkAST;
   },
 ): {
   detection: DiagramDetection;
@@ -120,6 +124,7 @@ function parseCodeForTab(
   ganttAst?: GanttAST;
   sequenceAst?: SequenceAST;
   orgchartAst?: OrgChartAST;
+  networkAst?: NetworkAST;
   parseError?: ParseDiagnostic;
 } {
   const detection = detectDiagramKind(code);
@@ -183,6 +188,18 @@ function parseCodeForTab(
     };
   }
 
+  if (detection.kind === 'network') {
+    const res = parseNetwork(code);
+    if (res.ok && res.ast) {
+      return { detection, networkAst: res.ast, parseError: undefined };
+    }
+    return {
+      detection,
+      networkAst: prev?.networkAst,
+      parseError: res.error,
+    };
+  }
+
   return {
     detection,
     parseError: undefined,
@@ -214,6 +231,7 @@ function createTabDoc(args: {
     ganttAst: parsed.ganttAst,
     sequenceAst: parsed.sequenceAst,
     orgchartAst: parsed.orgchartAst,
+    networkAst: parsed.networkAst,
     parseError: parsed.parseError,
     collapsedUids: [],
     selectedNodeId: undefined,
@@ -449,6 +467,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ganttAst: parsed.ganttAst,
         sequenceAst: parsed.sequenceAst,
         orgchartAst: parsed.orgchartAst,
+        networkAst: parsed.networkAst,
         parseError: parsed.parseError,
         collapsedUids: nextCollapsed,
         historyPast,
@@ -492,6 +511,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ganttAst: parsed.ganttAst,
         sequenceAst: parsed.sequenceAst,
         orgchartAst: parsed.orgchartAst,
+        networkAst: parsed.networkAst,
         parseError: parsed.parseError,
         historyPast: tab.historyPast.slice(0, -1),
         historyFuture: [tab.code, ...tab.historyFuture.slice(0, MAX_HISTORY - 1)],
@@ -517,6 +537,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ganttAst: parsed.ganttAst,
         sequenceAst: parsed.sequenceAst,
         orgchartAst: parsed.orgchartAst,
+        networkAst: parsed.networkAst,
         parseError: parsed.parseError,
         historyPast: [...tab.historyPast.slice(-(MAX_HISTORY - 1)), tab.code],
         historyFuture: tab.historyFuture.slice(1),

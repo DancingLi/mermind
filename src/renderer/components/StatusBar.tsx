@@ -43,6 +43,12 @@ export const StatusBar: React.FC = () => {
   } else if (kind === 'orgchart' && tab.orgchartAst) {
     statsText = fmt(dict.statusBar.members, { count: countOrgChartNodes(tab.orgchartAst.root) });
     tipText = dict.statusBar.dragTipOrgChart;
+  } else if (kind === 'network' && tab.networkAst) {
+    statsText = `${fmt(dict.statusBar.nodes, { count: tab.networkAst.nodes.length })} · ${fmt(
+      dict.statusBar.edges,
+      { count: tab.networkAst.edges.length },
+    )}`;
+    tipText = dict.statusBar.dragTipNetwork;
   } else {
     statsText = tab.detection.rawType;
   }
@@ -64,7 +70,9 @@ export const StatusBar: React.FC = () => {
                       ? 'bg-cyan-500'
                       : kind === 'orgchart'
                         ? 'bg-indigo-500'
-                        : 'bg-violet-500',
+                        : kind === 'network'
+                          ? 'bg-teal-500'
+                          : 'bg-violet-500',
             ].join(' ')}
           />
           {kind === 'mindmap'
@@ -77,7 +85,9 @@ export const StatusBar: React.FC = () => {
                   ? dict.statusBar.sequence
                   : kind === 'orgchart'
                     ? dict.statusBar.orgchart
-                    : `${dict.statusBar.other} (${tab.detection.rawType})`}
+                    : kind === 'network'
+                      ? dict.statusBar.network
+                      : `${dict.statusBar.other} (${tab.detection.rawType})`}
         </span>
         <span>{statsText}</span>
       </div>
