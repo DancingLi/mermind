@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
+  BaseEdge,
   Controls,
+  EdgeLabelRenderer,
+  getSmoothStepPath,
   Handle,
   MiniMap,
   Position,
@@ -10,6 +13,8 @@ import {
   ReactFlowProvider,
   useReactFlow,
   type Connection,
+  type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from '@xyflow/react';
@@ -27,11 +32,25 @@ import {
 import { serializeFlowchart } from '@shared/mermaid/flowchartSerializer';
 import type { DiagramTheme } from '../themes/themes';
 import {
+  buildSmoothDagrePath,
   layoutFlowchart,
+  shouldAutoFitFlowchart,
+  splitLabelLines,
+  type FlowchartRFEdgeData,
   type FlowchartRFNodeData,
   type SubgraphRFNodeData,
 } from '../utils/layout';
 import { useAppStore } from '../store/useAppStore';
+
+function renderMultilineLabel(label: string): React.ReactNode {
+  const lines = splitLabelLines(label);
+  return lines.map((line, idx) => (
+    <React.Fragment key={idx}>
+      {idx > 0 && <br />}
+      {line}
+    </React.Fragment>
+  ));
+}
 
 interface FlowchartCanvasProps {
   ast: FlowchartAST;
@@ -192,7 +211,9 @@ const FlowchartNodeCard: React.FC<NodeProps<Node<FlowchartRFNodeData>>> = ({
                 className="nodrag nopan w-full bg-transparent text-center text-[13px] font-medium outline-none"
               />
             ) : (
-              <span className="break-words text-[12.5px] font-medium leading-snug">{node.label}</span>
+              <span className="block w-full break-words [overflow-wrap:anywhere] text-[12.5px] font-medium leading-snug">
+                {renderMultilineLabel(node.label)}
+              </span>
             )}
           </div>
         </div>
@@ -232,7 +253,9 @@ const FlowchartNodeCard: React.FC<NodeProps<Node<FlowchartRFNodeData>>> = ({
               className="nodrag nopan w-full bg-transparent text-center text-[13px] font-medium outline-none"
             />
           ) : (
-            <span className="break-words text-[13px] font-medium leading-snug">{node.label}</span>
+            <span className="block w-full break-words [overflow-wrap:anywhere] text-[13px] font-medium leading-snug">
+              {renderMultilineLabel(node.label)}
+            </span>
           )}
         </div>
       )}
@@ -270,9 +293,101 @@ const SubgraphGroupNode: React.FC<NodeProps<Node<SubgraphRFNodeData>>> = ({ data
   );
 };
 
+const FlowchartRoutedEdge: React.FC<EdgeProps<Edge<FlowchartRFEdgeData>>> = ({
+  id,
+  sourceX,
+  sourceY,
+  sourcePosition,
+  targetX,
+  targetY,
+  targetPosition,
+  style,
+  markerEnd,
+  markerStart,
+  selected,
+  data,
+}) => {
+  const setSelection = useAppStore((s) => s.setSelection);
+  const edge = data?.edge;
+  const theme = data?.theme;
+  const routedPoints = data?.routedPoints;
+
+  let edgePath: string;
+  let labelX: number;
+  let labelY: number;
+
+  if (routedPoints && routedPoints.length >= 2) {
+    edgePath = buildSmoothDagrePath(routedPoints);
+    if (data?.labelPoint) {
+      labelX = data.labelPoint.x;
+      labelY = data.labelPoint.y;
+    } else {
+      const mid = routedPoints[Math.floor(routedPoints.length / 2)];
+      labelX = mid.x;
+      labelY = mid.y;
+    }
+  } else {
+    const [smoothPath, smoothLabelX, smoothLabelY] = getSmoothStepPath({
+      sourceX,
+      sourceY,
+      sourcePosition,
+      targetX,
+      targetY,
+      targetPosition,
+    });
+    edgePath = smoothPath;
+    labelX = smoothLabelX;
+    labelY = smoothLabelY;
+  }
+
+  const labelText = edge?.label?.trim();
+
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={edgePath}
+        style={style}
+        markerEnd={markerEnd}
+        markerStart={markerStart}
+      />
+      {labelText && (
+        <EdgeLabelRenderer>
+          <div
+            data-edge-label-id={id}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelection({ edgeId: id });
+            }}
+            style={{
+              position: 'absolute',
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              pointerEvents: 'all',
+              zIndex: 12,
+              backgroundColor: theme?.canvasBg ?? '#f8fafc',
+              color: theme?.flowNodeText ?? '#0f172a',
+              borderColor: selected ? '#0ea5e9' : 'transparent',
+            }}
+            className={[
+              'nodrag nopan max-w-[220px] cursor-pointer rounded-md border px-1.5 py-0.5 text-center text-[12px] font-medium leading-tight break-words [overflow-wrap:anywhere] transition-colors',
+              selected ? 'shadow-sm ring-2 ring-sky-400/30' : '',
+            ].join(' ')}
+          >
+            {renderMultilineLabel(labelText)}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+};
+
 const nodeTypes = {
   flowchartNode: FlowchartNodeCard,
   subgraphNode: SubgraphGroupNode,
+};
+
+const edgeTypes = {
+  flowchartEdge: FlowchartRoutedEdge,
 };
 
 const FlowchartCanvasInner: React.FC<FlowchartCanvasProps> = ({
@@ -295,6 +410,10 @@ const FlowchartCanvasInner: React.FC<FlowchartCanvasProps> = ({
   const [draggingPos, setDraggingPos] = useState<{ id: string; x: number; y: number } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hasFittedInitial = useRef(false);
+  const prevStructureRef = useRef<{
+    direction: FlowchartAST['direction'];
+    nodeIds: Set<string>;
+  } | null>(null);
 
   const layouted = useMemo(
     () => layoutFlowchart(ast, theme, searchQuery),
@@ -317,28 +436,60 @@ const FlowchartCanvasInner: React.FC<FlowchartCanvasProps> = ({
   }, [layouted.nodes, selectedNodeId, selectedSubgraphId, draggingPos]);
 
   const edges = useMemo(() => {
-    return layouted.edges.map((e) => ({
-      ...e,
-      selected: e.id === selectedEdgeId,
-      style: {
-        ...e.style,
-        stroke: e.id === selectedEdgeId ? '#0ea5e9' : e.style?.stroke,
-        strokeWidth: e.id === selectedEdgeId ? 3.2 : e.style?.strokeWidth,
-      },
-    }));
-  }, [layouted.edges, selectedEdgeId]);
+    return layouted.edges.map((e) => {
+      const isSelected = e.id === selectedEdgeId;
+      const isAttachedToDragged =
+        draggingPos !== null && (draggingPos.id === e.source || draggingPos.id === e.target);
+      const data = e.data as FlowchartRFEdgeData | undefined;
+      return {
+        ...e,
+        selected: isSelected,
+        style: {
+          ...e.style,
+          stroke: isSelected ? '#0ea5e9' : e.style?.stroke,
+          strokeWidth: isSelected ? 3.2 : e.style?.strokeWidth,
+        },
+        markerEnd:
+          isSelected && e.markerEnd && typeof e.markerEnd === 'object'
+            ? { ...e.markerEnd, color: '#0ea5e9' }
+            : e.markerEnd,
+        markerStart:
+          isSelected && e.markerStart && typeof e.markerStart === 'object'
+            ? { ...e.markerStart, color: '#0ea5e9' }
+            : e.markerStart,
+        data:
+          isAttachedToDragged && data
+            ? { ...data, routedPoints: undefined, labelPoint: undefined }
+            : e.data,
+      };
+    });
+  }, [layouted.edges, selectedEdgeId, draggingPos]);
 
   useEffect(() => {
     onNodesMeasured?.(nodes);
   }, [nodes, onNodesMeasured]);
 
   useEffect(() => {
+    const curr = {
+      direction: ast.direction,
+      nodeIds: new Set(ast.nodes.map((n) => n.id)),
+    };
     if (!hasFittedInitial.current) {
       hasFittedInitial.current = true;
-      const t = setTimeout(() => fitView({ padding: 0.2, duration: 260 }), 40);
+      prevStructureRef.current = curr;
+      const t = setTimeout(() => fitView({ padding: 0.16, maxZoom: 1.05, duration: 240 }), 50);
       return () => clearTimeout(t);
     }
-  }, [fitView]);
+
+    const prev = prevStructureRef.current;
+    prevStructureRef.current = curr;
+    if (!prev) return;
+
+    if (shouldAutoFitFlowchart(prev, curr)) {
+      const t = setTimeout(() => fitView({ padding: 0.16, maxZoom: 1.05, duration: 240 }), 60);
+      return () => clearTimeout(t);
+    }
+  }, [ast, fitView]);
 
   useEffect(() => {
     if (fitViewTrigger > 0) {
@@ -426,6 +577,7 @@ const FlowchartCanvasInner: React.FC<FlowchartCanvasProps> = ({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         fitView
         fitViewOptions={{ padding: 0.16, maxZoom: 1.05 }}
         onConnect={handleConnect}
@@ -455,7 +607,7 @@ const FlowchartCanvasInner: React.FC<FlowchartCanvasProps> = ({
           const nextAst = setFlowchartNodeManualPosition(ast, node.id, node.position);
           updateActiveCode(serializeFlowchart(nextAst), { selectNodeId: node.id });
         }}
-        minZoom={0.2}
+        minZoom={0.15}
         maxZoom={2.5}
         proOptions={{ hideAttribution: true }}
       >

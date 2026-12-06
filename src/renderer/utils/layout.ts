@@ -298,28 +298,232 @@ export interface FlowchartRFNodeData extends Record<string, unknown> {
   isPinned: boolean;
 }
 
+export interface FlowchartPoint {
+  x: number;
+  y: number;
+}
+
+export interface FlowchartRFEdgeData extends Record<string, unknown> {
+  edge: FlowchartEdge;
+  theme: DiagramTheme;
+  isHorizontal: boolean;
+  /** Dagre obstacle-avoiding polyline waypoints (undefined when either endpoint is manually pinned) */
+  routedPoints?: FlowchartPoint[];
+  /** Preferred label center coordinate snapped onto the routed curve */
+  labelPoint?: FlowchartPoint;
+}
+
 export interface SubgraphRFNodeData extends Record<string, unknown> {
   subgraph: FlowchartSubgraph;
   theme: DiagramTheme;
 }
 
-function measureFlowchartNode(node: FlowchartNode): { w: number; h: number } {
-  const textW = estimateTextWidth(node.label, 13);
-  if (node.shape === 'diamond') {
-    const side = Math.min(180, Math.max(106, textW + 44));
-    return { w: side, h: Math.round(side * 0.72) };
+/**
+ * Decide whether a flowchart AST update warrants an automatic `fitView`
+ * (e.g. direction switch or pasting a replacement diagram) while avoiding camera jumps
+ * during minor incremental edits like renaming a node or pressing Tab/Enter.
+ */
+export function shouldAutoFitFlowchart(
+  prev: { direction: FlowchartAST['direction']; nodeIds: Set<string> },
+  next: { direction: FlowchartAST['direction']; nodeIds: Set<string> },
+): boolean {
+  if (prev.direction !== next.direction) return true;
+  if (prev.nodeIds.size === 0 && next.nodeIds.size > 0) return true;
+
+  let sharedCount = 0;
+  for (const id of next.nodeIds) {
+    if (prev.nodeIds.has(id)) sharedCount++;
   }
-  if (node.shape === 'circle') {
-    const d = Math.min(140, Math.max(76, textW + 32));
-    return { w: d, h: d };
-  }
-  const w = Math.min(260, Math.max(120, textW + 42));
-  const h = node.shape === 'cylinder' ? 58 : 46;
-  return { w, h };
+  const addedCount = next.nodeIds.size - sharedCount;
+  const graphReplaced = prev.nodeIds.size > 0 && next.nodeIds.size >= 2 && sharedCount === 0;
+  const bulkAdded = addedCount >= 3;
+  return graphReplaced || bulkAdded;
 }
 
 /**
- * Layout Flowchart AST via Dagre, honoring explicit manual positions (`%% @pos`)
+ * Split a Mermaid label on HTML `<br/>` / `<br>` / `<br />` tags or newline escapes.
+ */
+export function splitLabelLines(label: string): string[] {
+  const normalized = label.replace(/<br\s*\/?>/gi, '\n').replace(/\\n/g, '\n');
+  const lines = normalized.split('\n').map((part) => part.trim());
+  return lines.length > 0 ? lines : [''];
+}
+
+export function measureFlowchartNode(node: FlowchartNode): { w: number; h: number } {
+  const lines = splitLabelLines(node.label);
+  const fontSize = node.shape === 'diamond' ? 12.5 : 13;
+  const lineWidths = lines.map((line) => estimateTextWidth(line, fontSize));
+  const longestLineW = Math.max(0, ...lineWidths);
+  const LINE_H = 19;
+
+  if (node.shape === 'diamond') {
+    const totalLines = lineWidths.reduce((sum, lw) => sum + Math.max(1, Math.ceil(lw / 110)), 0);
+    const side = Math.min(210, Math.max(106, longestLineW + 52));
+    const h = Math.max(Math.round(side * 0.72), totalLines * LINE_H + 42);
+    const w = Math.max(side, Math.round(h / 0.72));
+    return { w, h };
+  }
+  if (node.shape === 'circle') {
+    const totalLines = lineWidths.reduce((sum, lw) => sum + Math.max(1, Math.ceil(lw / 104)), 0);
+    const neededH = totalLines * LINE_H + 34;
+    const d = Math.min(168, Math.max(76, longestLineW + 36, neededH));
+    return { w: d, h: d };
+  }
+
+  const padX =
+    node.shape === 'stadium' || node.shape === 'hexagon' || node.shape === 'parallelogram'
+      ? 52
+      : 40;
+  const maxW = 280;
+  const w = Math.min(maxW, Math.max(120, longestLineW + padX));
+  const innerW = Math.max(80, w - padX);
+  const totalLines = lineWidths.reduce((sum, lw) => sum + Math.max(1, Math.ceil(lw / innerW)), 0);
+  const basePadY = node.shape === 'cylinder' ? 32 : 24;
+  const minH = node.shape === 'cylinder' ? 58 : 46;
+  const h = Math.max(minH, totalLines * LINE_H + basePadY);
+  return { w, h };
+}
+
+function measureFlowchartEdgeLabel(label?: string): { width: number; height: number } {
+  if (!label || !label.trim()) return { width: 0, height: 0 };
+  const lines = splitLabelLines(label);
+  const longest = Math.max(0, ...lines.map((l) => estimateTextWidth(l, 12)));
+  return {
+    // Extra horizontal clearance accounts for pill padding + arrowhead room
+    width: Math.min(220, longest + 24),
+    height: lines.length * 16 + 14,
+  };
+}
+
+function snapToNonRectBoundary(
+  box: { x: number; y: number; w: number; h: number },
+  shape: FlowchartNode['shape'],
+  toward: FlowchartPoint,
+  fallback: FlowchartPoint,
+): FlowchartPoint {
+  if (shape !== 'diamond' && shape !== 'circle') {
+    return fallback;
+  }
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = toward.x - cx;
+  const dy = toward.y - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) return fallback;
+
+  const rx = box.w / 2;
+  const ry = box.h / 2;
+
+  let t = 0;
+  if (shape === 'circle') {
+    const denom = Math.hypot(dx / rx, dy / ry);
+    t = denom > 0 ? 1 / denom : 0;
+  } else {
+    // Diamond boundary: |t*dx|/rx + |t*dy|/ry = 1
+    const denom = Math.abs(dx) / rx + Math.abs(dy) / ry;
+    t = denom > 0 ? 1 / denom : 0;
+  }
+
+  if (t <= 0 || t >= 1) return fallback;
+  return {
+    x: cx + dx * t,
+    y: cy + dy * t,
+  };
+}
+
+function dedupePolylinePoints(points: FlowchartPoint[]): FlowchartPoint[] {
+  const out: FlowchartPoint[] = [];
+  for (const pt of points) {
+    const prev = out[out.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1) {
+      out.push({ x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 });
+    }
+  }
+  return out;
+}
+
+/**
+ * Build a C1-continuous smooth quadratic Bezier SVG path through Dagre's routed waypoints.
+ */
+export function buildSmoothDagrePath(points: FlowchartPoint[]): string {
+  const pts = dedupePolylinePoints(points);
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+  if (pts.length === 2) return `M ${pts[0].x} ${pts[0].y} L ${pts[1].x} ${pts[1].y}`;
+
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 1; i < pts.length - 2; i++) {
+    const midX = (pts[i].x + pts[i + 1].x) / 2;
+    const midY = (pts[i].y + pts[i + 1].y) / 2;
+    d += ` Q ${pts[i].x} ${pts[i].y} ${midX} ${midY}`;
+  }
+  const secondLast = pts[pts.length - 2];
+  const last = pts[pts.length - 1];
+  d += ` Q ${secondLast.x} ${secondLast.y} ${last.x} ${last.y}`;
+  return d;
+}
+
+/**
+ * Project a desired label coordinate (e.g. Dagre's obstacle-free edge label center)
+ * onto the exact rendered smooth quadratic Bezier path so labels sit directly on the line.
+ */
+export function snapPointToSmoothDagrePath(
+  points: FlowchartPoint[],
+  target: FlowchartPoint,
+): FlowchartPoint {
+  const pts = dedupePolylinePoints(points);
+  if (pts.length === 0) return target;
+  if (pts.length === 1) return pts[0];
+
+  if (pts.length === 2) {
+    const [a, b] = pts;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 0 ? Math.max(0.15, Math.min(0.85, ((target.x - a.x) * dx + (target.y - a.y) * dy) / lenSq)) : 0.5;
+    return { x: a.x + dx * t, y: a.y + dy * t };
+  }
+
+  // Build quadratic curve segments matching buildSmoothDagrePath
+  const segments: Array<{ p0: FlowchartPoint; c: FlowchartPoint; p1: FlowchartPoint }> = [];
+  let segStart = pts[0];
+  for (let i = 1; i < pts.length - 2; i++) {
+    const mid = { x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2 };
+    segments.push({ p0: segStart, c: pts[i], p1: mid });
+    segStart = mid;
+  }
+  segments.push({
+    p0: segStart,
+    c: pts[pts.length - 2],
+    p1: pts[pts.length - 1],
+  });
+
+  let best = target;
+  let bestDistSq = Infinity;
+  const steps = 16;
+  for (let si = 0; si < segments.length; si++) {
+    const { p0, c, p1 } = segments[si];
+    for (let k = 0; k <= steps; k++) {
+      // Avoid placing labels right on top of the node endpoints
+      if (si === 0 && k < 2) continue;
+      if (si === segments.length - 1 && k > steps - 2) continue;
+      const t = k / steps;
+      const mt = 1 - t;
+      const x = mt * mt * p0.x + 2 * mt * t * c.x + t * t * p1.x;
+      const y = mt * mt * p0.y + 2 * mt * t * c.y + t * t * p1.y;
+      const dSq = (x - target.x) ** 2 + (y - target.y) ** 2;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Layout Flowchart AST via Dagre, honoring explicit manual positions (`%% @pos`),
+ * reserving space for edge labels, preserving obstacle-avoiding routed edge waypoints,
  * and wrapping subgraph members with dynamically sized background containers.
  */
 export function layoutFlowchart(
@@ -327,26 +531,41 @@ export function layoutFlowchart(
   theme: DiagramTheme,
   searchQuery: string,
 ): { nodes: Node[]; edges: Edge[] } {
-  const g = new dagre.graphlib.Graph({ compound: false });
+  const g = new dagre.graphlib.Graph({ compound: false, multigraph: true });
   const rankdir = ast.direction === 'TD' ? 'TB' : ast.direction;
+  const isHorizontal = ast.direction === 'LR' || ast.direction === 'RL';
   g.setGraph({
     rankdir,
-    nodesep: 52,
-    ranksep: 72,
+    nodesep: 48,
+    ranksep: isHorizontal ? 76 : 72,
+    edgesep: 24,
     marginx: 32,
     marginy: 32,
   });
   g.setDefaultEdgeLabel(() => ({}));
 
   const dims = new Map<string, { w: number; h: number }>();
+  const nodeById = new Map<string, FlowchartNode>();
   for (const node of ast.nodes) {
     const d = measureFlowchartNode(node);
     dims.set(node.id, d);
+    nodeById.set(node.id, node);
     g.setNode(node.id, { width: d.w, height: d.h });
   }
   for (const edge of ast.edges) {
     if (dims.has(edge.source) && dims.has(edge.target)) {
-      g.setEdge(edge.source, edge.target);
+      const labelDim = measureFlowchartEdgeLabel(edge.label);
+      g.setEdge(
+        edge.source,
+        edge.target,
+        {
+          width: labelDim.width,
+          height: labelDim.height,
+          labelpos: 'c',
+          labeloffset: 6,
+        },
+        edge.id,
+      );
     }
   }
 
@@ -431,7 +650,6 @@ export function layoutFlowchart(
     });
   });
 
-  const isHorizontal = ast.direction === 'LR' || ast.direction === 'RL';
   const sourcePos =
     ast.direction === 'LR'
       ? Position.Right
@@ -449,7 +667,7 @@ export function layoutFlowchart(
           ? Position.Bottom
           : Position.Top;
 
-  const edgeElements: Edge[] = ast.edges.map((edge: FlowchartEdge) => {
+  const edgeElements: Edge<FlowchartRFEdgeData>[] = ast.edges.map((edge: FlowchartEdge) => {
     const stroke = edge.color ?? theme.flowEdgeColor;
     const isDotted = edge.edgeStyle === 'dotted-arrow' || edge.edgeStyle === 'dotted-line';
     const isThick = edge.edgeStyle === 'thick-arrow' || edge.edgeStyle === 'thick-line';
@@ -460,6 +678,42 @@ export function layoutFlowchart(
       edge.edgeStyle === 'bi-arrow';
     const hasStartArrow = edge.edgeStyle === 'bi-arrow';
 
+    const srcNode = nodeById.get(edge.source);
+    const tgtNode = nodeById.get(edge.target);
+    const srcBox = positioned.get(edge.source);
+    const tgtBox = positioned.get(edge.target);
+    const canUseDagreRoute = Boolean(
+      srcNode && tgtNode && srcBox && tgtBox && !srcNode.manualPosition && !tgtNode.manualPosition,
+    );
+
+    let routedPoints: FlowchartPoint[] | undefined;
+    let labelPoint: FlowchartPoint | undefined;
+
+    if (canUseDagreRoute && srcNode && tgtNode && srcBox && tgtBox) {
+      const dagreEdge = g.edge({ v: edge.source, w: edge.target, name: edge.id }) as
+        | { points?: FlowchartPoint[]; x?: number; y?: number }
+        | undefined;
+      if (dagreEdge?.points && dagreEdge.points.length >= 2) {
+        const pts = dagreEdge.points.map((p) => ({ x: p.x, y: p.y }));
+        pts[0] = snapToNonRectBoundary(srcBox, srcNode.shape, pts[1], pts[0]);
+        pts[pts.length - 1] = snapToNonRectBoundary(
+          tgtBox,
+          tgtNode.shape,
+          pts[pts.length - 2],
+          pts[pts.length - 1],
+        );
+        routedPoints = dedupePolylinePoints(pts);
+
+        if (edge.label && edge.label.trim()) {
+          const preferred =
+            typeof dagreEdge.x === 'number' && typeof dagreEdge.y === 'number'
+              ? { x: dagreEdge.x, y: dagreEdge.y }
+              : routedPoints[Math.floor(routedPoints.length / 2)];
+          labelPoint = snapPointToSmoothDagrePath(routedPoints, preferred);
+        }
+      }
+    }
+
     return {
       id: edge.id,
       source: edge.source,
@@ -467,31 +721,26 @@ export function layoutFlowchart(
       sourceHandle: sourcePos,
       targetHandle: targetPos,
       label: edge.label,
-      type: 'smoothstep',
+      type: 'flowchartEdge',
       animated: false,
       style: {
         stroke,
         strokeWidth: isThick ? 3.2 : 1.9,
         strokeDasharray: isDotted ? '6 4' : undefined,
       },
-      labelStyle: {
-        fill: theme.flowNodeText,
-        fontSize: 12,
-        fontWeight: 500,
-      },
-      labelBgStyle: {
-        fill: theme.canvasBg,
-        fillOpacity: 0.92,
-      },
-      labelBgPadding: [6, 3] as [number, number],
-      labelBgBorderRadius: 6,
       markerEnd: hasEndArrow
         ? { type: MarkerType.ArrowClosed, color: stroke, width: 18, height: 18 }
         : undefined,
       markerStart: hasStartArrow
         ? { type: MarkerType.ArrowClosed, color: stroke, width: 18, height: 18 }
         : undefined,
-      data: { edge, isHorizontal },
+      data: {
+        edge,
+        theme,
+        isHorizontal,
+        routedPoints,
+        labelPoint,
+      },
     };
   });
 

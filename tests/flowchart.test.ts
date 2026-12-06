@@ -15,6 +15,15 @@ import {
   updateFlowchartEdge,
   updateFlowchartNode,
 } from '@shared/mermaid/flowchartOps';
+import {
+  buildSmoothDagrePath,
+  layoutFlowchart,
+  measureFlowchartNode,
+  shouldAutoFitFlowchart,
+  splitLabelLines,
+  type FlowchartRFEdgeData,
+} from '../src/renderer/utils/layout';
+import { DIAGRAM_THEMES } from '../src/renderer/themes/themes';
 
 describe('Flowchart parser, serializer & AST ops', () => {
   const sample = `flowchart TD
@@ -141,5 +150,130 @@ describe('Flowchart parser, serializer & AST ops', () => {
     const res = parseFlowchart('flowchart TD\n  subgraph G1[Group]\n    A --> B');
     expect(res.ok).toBe(false);
     expect(res.error?.message).toContain('Unclosed subgraph');
+  });
+
+  it('splits <br/> labels, scales node height dynamically, routes cross-rank edges around obstacles, and reserves label clearance', () => {
+    expect(splitLabelLines('desktop.py<br/>main()')).toEqual(['desktop.py', 'main()']);
+    expect(splitLabelLines('line1<BR>line2<br />line3')).toEqual(['line1', 'line2', 'line3']);
+
+    const singleLine = measureFlowchartNode({
+      id: 'HK',
+      label: 'hotkey.py',
+      shape: 'rect',
+      classes: [],
+      explicitlyDeclared: true,
+    });
+    const twoLine = measureFlowchartNode({
+      id: 'D',
+      label: 'desktop.py<br/>main()',
+      shape: 'rect',
+      classes: [],
+      explicitlyDeclared: true,
+    });
+    expect(twoLine.h).toBeGreaterThan(singleLine.h);
+
+    const pasted = `flowchart LR
+  D["desktop.py<br/>main()"] -->|starts in a thread| S["server.py<br/>FastAPI create_app()"]
+  D -->|opens| W["pywebview window<br/>React front end"]
+  W -->|"HTTP + SSE"| S
+  HK["hotkey.py"] -->|"Right Alt + /"| S
+  S --> R["recorder.py<br/>MeetingRecorder"]
+  S --> DB[("database.py<br/>SQLite")]
+  S --> J["TranscriptionJobManager<br/>queue + worker thread"]
+  J --> ASR["asr_engine.py<br/>run_transcription_pipeline()"]
+  ASR --> CP["chunk_planner.py<br/>ffmpeg + split at pauses"]
+  ASR --> GPU["Qwen3-ASR + ForcedAligner<br/>GPU"]
+  ASR --> DIA["diarizer.py<br/>speaker labels, CPU"]
+  S --> SUM["summarizer.py"]
+  SUM --> LLM["llm_hub.py"]
+  LLM -->|HTTPS| P(("AI provider"))
+  S --> U["updater.py"]`;
+
+    const parsed = parseFlowchart(pasted);
+    expect(parsed.ok).toBe(true);
+    const ast = parsed.ast!;
+    const { nodes, edges } = layoutFlowchart(ast, DIAGRAM_THEMES['clean-light'], '');
+
+    const nodeBoxes = new Map(
+      nodes.map((n) => [
+        n.id,
+        {
+          x: n.position.x,
+          y: n.position.y,
+          w: n.width ?? 140,
+          h: n.height ?? 46,
+        },
+      ]),
+    );
+
+    // 1. Cross-rank edge D -> S must route around W, and its label must NOT overlap W
+    const dsEdge = edges.find((e) => e.source === 'D' && e.target === 'S')!;
+    const dsData = dsEdge.data as FlowchartRFEdgeData;
+    expect(dsEdge.type).toBe('flowchartEdge');
+    expect(dsData.routedPoints?.length).toBeGreaterThanOrEqual(3);
+    expect(buildSmoothDagrePath(dsData.routedPoints!)).toContain('Q ');
+    expect(dsData.labelPoint).toBeDefined();
+
+    const wBox = nodeBoxes.get('W')!;
+    const dsLabel = dsData.labelPoint!;
+    const overlapsW =
+      dsLabel.x >= wBox.x &&
+      dsLabel.x <= wBox.x + wBox.w &&
+      dsLabel.y >= wBox.y &&
+      dsLabel.y <= wBox.y + wBox.h;
+    expect(overlapsW).toBe(false);
+
+    // 2. W -> S ("HTTP + SSE") gap must comfortably exceed label width so label doesn't touch W or S
+    const sBox = nodeBoxes.get('S')!;
+    expect(sBox.x - (wBox.x + wBox.w)).toBeGreaterThanOrEqual(140);
+
+    // 3. Every labeled edge's labelPoint must stay outside every node box
+    for (const e of edges) {
+      const d = e.data as FlowchartRFEdgeData;
+      if (!d.edge.label) continue;
+      expect(d.labelPoint).toBeDefined();
+      for (const [nid, box] of nodeBoxes) {
+        const inside =
+          d.labelPoint!.x > box.x &&
+          d.labelPoint!.x < box.x + box.w &&
+          d.labelPoint!.y > box.y &&
+          d.labelPoint!.y < box.y + box.h;
+        expect(inside, `Edge label "${d.edge.label}" overlapped node ${nid}`).toBe(false);
+      }
+    }
+
+    // 4. Pinning a node disables Dagre routedPoints for its incident edges so smoothstep follows manual pos
+    const pinnedAst = setFlowchartNodeManualPosition(ast, 'D', { x: 10, y: 10 });
+    const pinnedLayout = layoutFlowchart(pinnedAst, DIAGRAM_THEMES['clean-light'], '');
+    const pinnedDsData = pinnedLayout.edges.find((e) => e.source === 'D' && e.target === 'S')!
+      .data as FlowchartRFEdgeData;
+    expect(pinnedDsData.routedPoints).toBeUndefined();
+  });
+
+  it('auto-fits on direction change or bulk paste, but stays steady during minor incremental edits', () => {
+    const small = { direction: 'TD' as const, nodeIds: new Set(['Start', 'Step1']) };
+    // Minor rename / style edit: no refit
+    expect(shouldAutoFitFlowchart(small, { direction: 'TD', nodeIds: new Set(['Start', 'Step1']) })).toBe(
+      false,
+    );
+    // Tab adds 1 downstream node: no refit
+    expect(
+      shouldAutoFitFlowchart(small, { direction: 'TD', nodeIds: new Set(['Start', 'Step1', 'N3']) }),
+    ).toBe(false);
+    // Direction change TD -> LR: refit!
+    expect(shouldAutoFitFlowchart(small, { direction: 'LR', nodeIds: new Set(['Start', 'Step1']) })).toBe(
+      true,
+    );
+    // External paste replacing nodes completely (even same direction): refit!
+    expect(
+      shouldAutoFitFlowchart(small, { direction: 'TD', nodeIds: new Set(['D', 'S', 'W']) }),
+    ).toBe(true);
+    // Bulk paste adding 3+ new nodes at once: refit!
+    expect(
+      shouldAutoFitFlowchart(small, {
+        direction: 'TD',
+        nodeIds: new Set(['Start', 'Step1', 'A', 'B', 'C']),
+      }),
+    ).toBe(true);
   });
 });
