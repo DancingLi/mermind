@@ -204,6 +204,27 @@ export function useCanvasPanZoom({
     return false;
   }, []);
 
+  /**
+   * Pan (keeping the zoom) so that a rendered child element sits in the middle of the viewport,
+   * or of the part left of `rightInset` pixels covered by an overlay.
+   */
+  const centerOnElement = useCallback(
+    (el: HTMLElement, rightInset?: (viewportWidth: number) => number) => {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const vpRect = vp.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const visibleW = vpRect.width - (rightInset?.(vpRect.width) ?? 0);
+      const nextOffset = {
+        x: offsetRef.current.x + vpRect.left + visibleW / 2 - (elRect.left + elRect.width / 2),
+        y: offsetRef.current.y + vpRect.top + vpRect.height / 2 - (elRect.top + elRect.height / 2),
+      };
+      offsetRef.current = nextOffset;
+      setOffset(nextOffset);
+    },
+    [viewportRef],
+  );
+
   return {
     zoom,
     offset,
@@ -213,5 +234,6 @@ export function useCanvasPanZoom({
     zoomOut: () => zoomByStep(-0.15),
     fitToViewport,
     consumeJustPanned,
+    centerOnElement,
   };
 }

@@ -27,6 +27,7 @@ import { serializeOrgChart } from '@shared/mermaid/orgchartSerializer';
 import type { DiagramTheme } from '../themes/themes';
 import { layoutOrgChart, type OrgChartFlowNodeData } from '../utils/orgchartLayout';
 import { useAppStore } from '../store/useAppStore';
+import { useCenterOnSearchFocus } from '../utils/useSearchFocus';
 
 interface OrgChartCanvasProps {
   ast: OrgChartAST;
@@ -44,8 +45,18 @@ const OrgChartNodeCard: React.FC<NodeProps<Node<OrgChartFlowNodeData>>> = ({
   data,
   selected,
 }) => {
-  const { node, depth, branchIndex, direction, collapsed, hiddenChildCount, theme, isSearchMatch, isDropTarget } =
-    data;
+  const {
+    node,
+    depth,
+    branchIndex,
+    direction,
+    collapsed,
+    hiddenChildCount,
+    theme,
+    isSearchMatch,
+    isDropTarget,
+    fullText,
+  } = data;
 
   const activeTab = useAppStore((s) => s.tabs.find((t) => t.id === s.activeTabId));
   const lang = useAppStore((s) => s.lang);
@@ -193,14 +204,20 @@ const OrgChartNodeCard: React.FC<NodeProps<Node<OrgChartFlowNodeData>>> = ({
         <div className="flex w-full flex-col items-center text-center">
           <span
             className={[
-              'w-full truncate leading-snug',
+              'w-full leading-snug',
+              fullText ? 'whitespace-normal break-words [overflow-wrap:anywhere]' : 'truncate',
               isRoot ? 'text-[14.5px] font-bold tracking-tight' : 'text-[13.5px] font-semibold',
             ].join(' ')}
           >
             {node.name}
           </span>
           {node.role && (
-            <span className="mt-0.5 w-full truncate text-[11px] opacity-75">
+            <span
+              className={[
+                'mt-0.5 w-full text-[11px] opacity-75',
+                fullText ? 'whitespace-normal break-words [overflow-wrap:anywhere]' : 'truncate',
+              ].join(' ')}
+            >
               {node.role}
             </span>
           )}
@@ -256,6 +273,7 @@ const OrgChartCanvasInner: React.FC<OrgChartCanvasProps> = ({
   const updateActiveCode = useAppStore((s) => s.updateActiveCode);
   const setSelection = useAppStore((s) => s.setSelection);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
+  const fullText = useAppStore((s) => s.fullTextLabels);
 
   const [dropTargetId, setDropTargetId] = useState<string | undefined>(undefined);
   const [draggingNodePos, setDraggingNodePos] = useState<{ id: string; x: number; y: number } | null>(
@@ -266,9 +284,11 @@ const OrgChartCanvasInner: React.FC<OrgChartCanvasProps> = ({
   const collapsedSet = useMemo(() => new Set(collapsedUids), [collapsedUids]);
 
   const layouted = useMemo(
-    () => layoutOrgChart(ast, collapsedSet, theme, searchQuery, dropTargetId),
-    [ast, collapsedSet, theme, searchQuery, dropTargetId],
+    () => layoutOrgChart(ast, collapsedSet, theme, searchQuery, dropTargetId, fullText),
+    [ast, collapsedSet, theme, searchQuery, dropTargetId, fullText],
   );
+
+  useCenterOnSearchFocus(layouted.nodes);
 
   const nodes = useMemo(
     () =>

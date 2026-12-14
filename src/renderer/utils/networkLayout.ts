@@ -6,13 +6,18 @@ import type {
   NetworkNodeShape,
 } from '@shared/types';
 import type { DiagramTheme } from '../themes/themes';
-import { estimateTextWidth } from './layout';
+import { estimateTextWidth, estimateWrappedLines } from './layout';
+import { DEFAULT_NEW_NETWORK_NODE_SHAPE } from '@shared/mermaid/networkOps';
 
 export interface NetworkRFNodeData extends Record<string, unknown> {
   node: NetworkNode;
   theme: DiagramTheme;
   isSearchMatch: boolean;
   isHub: boolean;
+  /** Show the whole label instead of clamping it to two lines */
+  fullText: boolean;
+  /** Width the label wraps at when `fullText` is on, so the wrapped block fits inside the shape */
+  textBoxW?: number;
 }
 
 export interface NetworkRFEdgeData extends Record<string, unknown> {
@@ -33,24 +38,42 @@ const SIZE_METRICS: Record<
   lg: { minCircle: 112, maxCircle: 136, fontSize: 14.5, ovalH: 70 },
 };
 
+/** Tailwind `leading-snug` */
+const LINE_HEIGHT_RATIO = 1.375;
+
+export interface NetworkNodeDims {
+  w: number;
+  h: number;
+  /** Label wrap width; only set when measuring for full-text display */
+  textBoxW?: number;
+}
+
 /**
  * Measure crisp dimensions for a Network Graph node.
  * Short labels stay clean circles; longer labels gracefully expand into balanced ovals
- * so text never overflows or clips.
+ * so text never overflows or clips. With `fullText`, labels that would otherwise be
+ * clamped to two lines grow the node until every line fits inside the shape.
  */
-export function measureNetworkNode(node: NetworkNode): { w: number; h: number } {
+export function measureNetworkNode(node: NetworkNode, fullText = false): NetworkNodeDims {
   const m = SIZE_METRICS[node.size ?? 'md'] ?? SIZE_METRICS.md;
   const textW = estimateTextWidth(node.label || node.id, m.fontSize);
+  const lineH = Math.ceil(m.fontSize * LINE_HEIGHT_RATIO);
 
   if (node.shape === 'oval') {
     const w = Math.min(220, Math.max(m.minCircle + 22, Math.ceil(textW + 40)));
-    return { w, h: m.ovalH };
+    if (!fullText) return { w, h: m.ovalH };
+    if (textW + 40 <= 220) return { w, h: m.ovalH, textBoxW: w - 30 };
+    // A roughly 2:1 ellipse whose inscribed rectangle holds the wrapped text block
+    return measureEllipseAround(textW, lineH, 2, { w: m.minCircle + 22, h: m.ovalH });
   }
 
   if (node.shape === 'rounded' || node.shape === 'rect') {
     const w = Math.min(230, Math.max(m.minCircle + 28, Math.ceil(textW + 38)));
     const h = Math.max(44, m.ovalH - 6);
-    return { w, h };
+    if (!fullText) return { w, h };
+    const textBoxW = w - 38;
+    const lines = estimateWrappedLines(textW, textBoxW);
+    return { w, h: Math.max(h, lines * lineH + 22), textBoxW };
   }
 
   // Default 'circle': true circle when text fits comfortably in 1-2 lines, gentle ellipse if very long
@@ -58,12 +81,46 @@ export function measureNetworkNode(node: NetworkNode): { w: number; h: number } 
   if (textW <= maxSingleLineInCircle * 1.45) {
     const needed = textW <= maxSingleLineInCircle ? textW + 26 : Math.ceil(textW * 0.62 + 28);
     const d = Math.max(m.minCircle, Math.min(m.maxCircle, Math.round(needed)));
-    return { w: d, h: d };
+    return fullText ? { w: d, h: d, textBoxW: d - 24 } : { w: d, h: d };
+  }
+
+  if (fullText) {
+    const ellipse = measureEllipseAround(textW, lineH, 1, { w: m.maxCircle, h: m.maxCircle });
+    const d = Math.max(ellipse.w, ellipse.h);
+    return { w: d, h: d, textBoxW: ellipse.textBoxW };
   }
 
   const w = Math.min(210, Math.max(m.maxCircle, Math.ceil(textW * 0.78 + 34)));
   const h = Math.max(m.minCircle, Math.round(Math.min(m.maxCircle, w * 0.68)));
   return { w, h };
+}
+
+/**
+ * Size an ellipse with roughly the given width:height `aspect` so that a block of
+ * wrapped text fits inside its inscribed rectangle (w/√2 × h/√2).
+ */
+function measureEllipseAround(
+  textW: number,
+  lineH: number,
+  aspect: number,
+  min: { w: number; h: number },
+): Required<NetworkNodeDims> {
+  const area = textW * lineH * 1.12;
+  const textBoxW = Math.round(Math.min(260, Math.max(96, Math.sqrt(area * aspect))));
+  const textBoxH = estimateWrappedLines(textW, textBoxW) * lineH;
+  return {
+    w: Math.max(min.w, Math.ceil(textBoxW * Math.SQRT2 + 16)),
+    h: Math.max(min.h, Math.ceil(textBoxH * Math.SQRT2 + 14)),
+    textBoxW,
+  };
+}
+
+/** Dimensions of a node created with the default shape and size, for placing it before it exists. */
+export function measureNewNetworkNode(label: string, fullText = false): NetworkNodeDims {
+  return measureNetworkNode(
+    { id: '', label, shape: DEFAULT_NEW_NETWORK_NODE_SHAPE, size: 'md' },
+    fullText,
+  );
 }
 
 /**
@@ -114,6 +171,7 @@ export function getNetworkPerimeterPoint(
 export function computeNetworkPositions(
   ast: NetworkAST,
   ignoreManual = false,
+  fullText = false,
 ): Map<string, { x: number; y: number }> {
   const result = new Map<string, { x: number; y: number }>();
   const n = ast.nodes.length;
@@ -121,7 +179,7 @@ export function computeNetworkPositions(
 
   const dims = new Map<string, { w: number; h: number }>();
   for (const node of ast.nodes) {
-    dims.set(node.id, measureNetworkNode(node));
+    dims.set(node.id, measureNetworkNode(node, fullText));
   }
 
   // Build adjacency and degree map
@@ -372,14 +430,15 @@ export function pickOpenPositionNear(
   ast: NetworkAST,
   anchorId: string,
   renderedPositions: Map<string, { x: number; y: number }>,
-  newNodeDims: { w: number; h: number } = { w: 82, h: 82 },
+  newNodeDims: { w: number; h: number } = measureNewNetworkNode('New Idea'),
+  fullText = false,
 ): { x: number; y: number } {
   const anchorPos = renderedPositions.get(anchorId);
   const anchorNode = ast.nodes.find((n) => n.id === anchorId);
   if (!anchorPos || !anchorNode) {
     return { x: 180 + ast.nodes.length * 40, y: 180 };
   }
-  const anchorDim = measureNetworkNode(anchorNode);
+  const anchorDim = measureNetworkNode(anchorNode, fullText);
   const ax = anchorPos.x + anchorDim.w / 2;
   const ay = anchorPos.y + anchorDim.h / 2;
 
@@ -387,7 +446,7 @@ export function pickOpenPositionNear(
     .map((n) => {
       const p = renderedPositions.get(n.id);
       if (!p) return null;
-      const d = measureNetworkNode(n);
+      const d = measureNetworkNode(n, fullText);
       return { x: p.x + d.w / 2, y: p.y + d.h / 2 };
     })
     .filter((p): p is { x: number; y: number } => Boolean(p));
@@ -425,12 +484,13 @@ export function layoutNetwork(
   ast: NetworkAST,
   theme: DiagramTheme,
   searchQuery: string,
+  fullText = false,
 ): {
   nodes: Node<NetworkRFNodeData>[];
   edges: Edge<NetworkRFEdgeData>[];
   positions: Map<string, { x: number; y: number }>;
 } {
-  const positions = computeNetworkPositions(ast, false);
+  const positions = computeNetworkPositions(ast, false, fullText);
   const q = searchQuery.trim().toLowerCase();
 
   // Compute degrees to visually emphasize hub nodes gently
@@ -441,7 +501,7 @@ export function layoutNetwork(
   }
 
   const rfNodes: Node<NetworkRFNodeData>[] = ast.nodes.map((node) => {
-    const d = measureNetworkNode(node);
+    const d = measureNetworkNode(node, fullText);
     const pos = positions.get(node.id) ?? { x: 100, y: 100 };
     const isHub = node.size === 'lg' || (degrees.get(node.id) ?? 0) >= 4;
 
@@ -457,6 +517,8 @@ export function layoutNetwork(
         theme,
         isSearchMatch: Boolean(q && node.label.toLowerCase().includes(q)),
         isHub,
+        fullText,
+        textBoxW: d.textBoxW,
       },
     };
   });

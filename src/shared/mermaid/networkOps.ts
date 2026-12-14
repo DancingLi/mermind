@@ -8,6 +8,9 @@ import type {
   NodeVisualStyle,
 } from '../types';
 
+/** Shape given to nodes created from the canvas, toolbar, or keyboard when none is requested. */
+export const DEFAULT_NEW_NETWORK_NODE_SHAPE: NetworkNodeShape = 'oval';
+
 export function cloneNetworkAST(ast: NetworkAST): NetworkAST {
   return {
     ...ast,
@@ -62,7 +65,7 @@ export function addNetworkNode(
   const node: NetworkNode = {
     id: newNodeId,
     label: options?.label ?? '新概念',
-    shape: options?.shape ?? 'circle',
+    shape: options?.shape ?? DEFAULT_NEW_NETWORK_NODE_SHAPE,
     size: options?.size ?? 'md',
     manualPosition: options?.position
       ? { x: Math.round(options.position.x), y: Math.round(options.position.y) }

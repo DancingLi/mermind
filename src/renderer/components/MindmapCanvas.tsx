@@ -29,6 +29,7 @@ import { serializeMindmap } from '@shared/mermaid/mindmapSerializer';
 import type { DiagramTheme } from '../themes/themes';
 import { layoutMindmap, type MindmapFlowNodeData } from '../utils/layout';
 import { useAppStore } from '../store/useAppStore';
+import { useCenterOnSearchFocus } from '../utils/useSearchFocus';
 
 interface MindmapCanvasProps {
   ast: MindmapAST;
@@ -260,6 +261,8 @@ const MindmapCanvasInner: React.FC<MindmapCanvasProps> = ({
     () => layoutMindmap(ast, layoutMode, collapsedSet, theme, searchQuery, dropTargetUid),
     [ast, layoutMode, collapsedSet, theme, searchQuery, dropTargetUid],
   );
+
+  useCenterOnSearchFocus(layouted.nodes);
 
   // Merge active drag preview position & selection state
   const nodes = useMemo(() => {

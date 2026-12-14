@@ -12,6 +12,7 @@ import {
   setOrgChartDirection,
   updateOrgChartNode,
 } from '@shared/mermaid/orgchartOps';
+import { measureOrgCard } from '../src/renderer/utils/orgchartLayout';
 
 describe('OrgChart parser, serializer & AST ops', () => {
   const sample = `%% @orgchart
@@ -87,5 +88,23 @@ flowchart TD
     // Delete member
     const del = deleteOrgChartNode(reparsed.ast!, peer.newNodeId);
     expect(countOrgChartNodes(del.ast.root)).toBe(4);
+  });
+});
+
+describe('OrgChart card sizing', () => {
+  it('grows cards in full-text mode only when the name or role wraps', () => {
+    const short = { id: 'A', name: '张明', role: '总监', children: [] };
+    expect(measureOrgCard(short, 1, true)).toEqual(measureOrgCard(short, 1));
+
+    const long = {
+      id: 'B',
+      name: '负责集团数字化转型与企业架构治理的首席信息官办公室',
+      role: '统筹信息化规划、数据治理、网络安全与供应商管理等多项职能',
+      children: [],
+    };
+    const compact = measureOrgCard(long, 1);
+    const full = measureOrgCard(long, 1, true);
+    expect(full.w).toBe(compact.w);
+    expect(full.h).toBeGreaterThan(compact.h);
   });
 });

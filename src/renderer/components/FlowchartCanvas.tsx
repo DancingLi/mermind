@@ -41,6 +41,7 @@ import {
   type SubgraphRFNodeData,
 } from '../utils/layout';
 import { useAppStore } from '../store/useAppStore';
+import { useCenterOnSearchFocus } from '../utils/useSearchFocus';
 
 function renderMultilineLabel(label: string): React.ReactNode {
   const lines = splitLabelLines(label);
@@ -419,6 +420,8 @@ const FlowchartCanvasInner: React.FC<FlowchartCanvasProps> = ({
     () => layoutFlowchart(ast, theme, searchQuery),
     [ast, theme, searchQuery],
   );
+
+  useCenterOnSearchFocus(layouted.nodes);
 
   const nodes = useMemo(() => {
     return layouted.nodes.map((n) => {

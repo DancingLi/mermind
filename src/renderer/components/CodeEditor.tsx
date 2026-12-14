@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { EditorState, Compartment } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
+import { search, searchKeymap } from '@codemirror/search';
 import { StreamLanguage, syntaxHighlighting, defaultHighlightStyle, HighlightStyle } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { tags as t } from '@lezer/highlight';
@@ -71,6 +72,24 @@ const lightTheme = EditorView.theme({
   },
 });
 
+const ZH_SEARCH_PHRASES = {
+  Find: '查找',
+  Replace: '替换',
+  next: '下一个',
+  previous: '上一个',
+  all: '全部',
+  'match case': '区分大小写',
+  regexp: '正则',
+  'by word': '全词匹配',
+  replace: '替换',
+  'replace all': '全部替换',
+  close: '关闭',
+};
+
+function searchPhrases(lang: Language) {
+  return EditorState.phrases.of(lang === 'zh' ? ZH_SEARCH_PHRASES : {});
+}
+
 interface CodeEditorProps {
   code: string;
   onChange: (nextCode: string) => void;
@@ -92,6 +111,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const themeCompRef = useRef(new Compartment());
+  const phrasesCompRef = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const isExternalSyncRef = useRef(false);
 
@@ -111,7 +131,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         highlightActiveLine(),
         highlightActiveLineGutter(),
         mermaidStreamLang,
-        keymap.of([...defaultKeymap, indentWithTab]),
+        search({ top: true }),
+        keymap.of([...searchKeymap, ...defaultKeymap, indentWithTab]),
+        phrasesCompRef.current.of(searchPhrases(lang)),
         EditorView.lineWrapping,
         themeCompRef.current.of(themeExtensions),
         EditorView.updateListener.of((update) => {
@@ -145,6 +167,12 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       effects: themeCompRef.current.reconfigure(themeExtensions),
     });
   }, [darkMode]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: phrasesCompRef.current.reconfigure(searchPhrases(lang)),
+    });
+  }, [lang]);
 
   // Sync external AST/tab updates into CodeMirror without breaking active typing cursor
   useEffect(() => {

@@ -29,6 +29,7 @@ import {
   Undo2,
   UserPlus,
   Wand2,
+  WrapText,
 } from 'lucide-react';
 import type { FlowchartDirection, MindmapLayoutMode, OrgChartDirection } from '@shared/types';
 import { addMindmapChild, addMindmapSibling } from '@shared/mermaid/mindmapOps';
@@ -60,7 +61,11 @@ import {
   clearAllNetworkManualPositions,
 } from '@shared/mermaid/networkOps';
 import { serializeNetwork } from '@shared/mermaid/networkSerializer';
-import { computeNetworkPositions, pickOpenPositionNear } from '../utils/networkLayout';
+import {
+  computeNetworkPositions,
+  measureNewNetworkNode,
+  pickOpenPositionNear,
+} from '../utils/networkLayout';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
 import { getDict } from '../i18n';
 import type { DiagramThemeId } from '../themes/themes';
@@ -84,7 +89,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const codePaneVisible = useAppStore((s) => s.codePaneVisible);
   const mindmapLayout = useAppStore((s) => s.mindmapLayout);
   const viewMode = useAppStore((s) => s.viewMode);
-  const searchQuery = useAppStore((s) => s.searchQuery);
+  const fullTextLabels = useAppStore((s) => s.fullTextLabels);
+  const findOpen = useAppStore((s) => s.findOpen);
 
   const undo = useAppStore((s) => s.undo);
   const redo = useAppStore((s) => s.redo);
@@ -95,7 +101,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const setMindmapLayout = useAppStore((s) => s.setMindmapLayout);
   const setViewMode = useAppStore((s) => s.setViewMode);
   const triggerFitView = useAppStore((s) => s.triggerFitView);
-  const setSearchQuery = useAppStore((s) => s.setSearchQuery);
+  const toggleFullTextLabels = useAppStore((s) => s.toggleFullTextLabels);
+  const openFind = useAppStore((s) => s.openFind);
+  const closeFind = useAppStore((s) => s.closeFind);
   const updateActiveCode = useAppStore((s) => s.updateActiveCode);
   const setExportModalOpen = useAppStore((s) => s.setExportModalOpen);
   const setTemplateModalOpen = useAppStore((s) => s.setTemplateModalOpen);
@@ -109,6 +117,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const isOrgChart = tab.detection.kind === 'orgchart';
   const isNetwork = tab.detection.kind === 'network';
   const isOther = tab.detection.kind === 'other';
+  // Mindmaps and flowcharts already wrap long labels; these canvases truncate them unless asked not to
+  const supportsFullText = isNetwork || isOrgChart || isSequence || isGantt;
 
   const pinnedCount =
     isFlowchart && tab.flowchartAst
@@ -592,14 +602,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               onClick={() => {
                 const ast = tab.networkAst!;
                 const anchorId = tab.selectedNodeId;
-                const positions = computeNetworkPositions(ast, false);
+                const label = lang === 'zh' ? '新概念' : 'New Idea';
+                const newNodeDims = measureNewNetworkNode(label, fullTextLabels);
+                const positions = computeNetworkPositions(ast, false, fullTextLabels);
                 const pos = anchorId
-                  ? pickOpenPositionNear(ast, anchorId, positions)
+                  ? pickOpenPositionNear(ast, anchorId, positions, newNodeDims, fullTextLabels)
                   : ast.nodes[0]
-                    ? pickOpenPositionNear(ast, ast.nodes[0].id, positions)
+                    ? pickOpenPositionNear(ast, ast.nodes[0].id, positions, newNodeDims, fullTextLabels)
                     : { x: 200, y: 200 };
                 const { ast: next, newNodeId } = addNetworkNode(ast, {
-                  label: lang === 'zh' ? '新概念' : 'New Idea',
+                  label,
                   position: pos,
                   connectFromId: anchorId,
                   edgeStyle: 'line',
@@ -635,16 +647,34 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Right: Search, Theme, Export, UI Controls */}
       <div className="flex shrink-0 items-center gap-1">
         {!isOther && viewMode === 'visual' && (
-          <div className="relative hidden items-center xl:flex">
-            <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[var(--mm-text-muted)]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={dict.codePane.searchPlaceholder}
-              className="h-7 w-32 rounded-lg border border-[var(--mm-border)] bg-[var(--mm-bg)] pl-7 pr-2 text-xs text-[var(--mm-text)] outline-none transition focus:w-44 focus:border-sky-500"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={findOpen ? closeFind : openFind}
+            title={`${dict.find.title} (Cmd/Ctrl+F)`}
+            className={[
+              btnCls,
+              findOpen ? 'bg-[var(--mm-accent-soft)] text-[var(--mm-accent)]' : '',
+            ].join(' ')}
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{dict.find.button}</span>
+          </button>
+        )}
+
+        {supportsFullText && viewMode === 'visual' && (
+          <button
+            type="button"
+            onClick={toggleFullTextLabels}
+            aria-pressed={fullTextLabels}
+            title={fullTextLabels ? dict.toolbar.fullTextOnTip : dict.toolbar.fullTextOffTip}
+            className={[
+              btnCls,
+              fullTextLabels ? 'bg-[var(--mm-accent-soft)] text-[var(--mm-accent)]' : '',
+            ].join(' ')}
+          >
+            <WrapText className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{dict.toolbar.fullText}</span>
+          </button>
         )}
 
         <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--mm-border)] bg-[var(--mm-bg)] px-1.5">

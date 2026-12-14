@@ -143,4 +143,30 @@ graph TD
     const lgDim = measureNetworkNode({ id: '2', label: 'A', shape: 'circle', size: 'lg' });
     expect(lgDim.w).toBeGreaterThan(smDim.w);
   });
+
+  it('creates new nodes as ovals unless another shape is requested', () => {
+    const ast = parseNetwork(sample).ast!;
+    const plain = addNetworkNode(ast, { label: 'Fresh' });
+    expect(plain.ast.nodes.find((n) => n.id === plain.newNodeId)?.shape).toBe('oval');
+    expect(serializeNetwork(plain.ast)).toContain(`${plain.newNodeId}([Fresh])`);
+
+    const circle = addNetworkNode(ast, { label: 'Round', shape: 'circle' });
+    expect(circle.ast.nodes.find((n) => n.id === circle.newNodeId)?.shape).toBe('circle');
+  });
+
+  it('grows nodes in full-text mode so long labels are not clamped', () => {
+    const long = '这是一段非常长的概念说明文字，用来验证完整显示模式下节点会自动变大并容纳全部内容';
+    for (const shape of ['oval', 'circle', 'rect'] as const) {
+      const node = { id: 'X', label: long, shape, size: 'md' as const };
+      const compact = measureNetworkNode(node);
+      const full = measureNetworkNode(node, true);
+      expect(full.h).toBeGreaterThan(compact.h);
+      expect(full.textBoxW).toBeGreaterThan(0);
+      if (shape === 'circle') expect(full.w).toBe(full.h);
+    }
+
+    // Short labels keep their compact size
+    const short = { id: 'Y', label: 'Hi', shape: 'oval' as const, size: 'md' as const };
+    expect(measureNetworkNode(short, true)).toMatchObject(measureNetworkNode(short));
+  });
 });

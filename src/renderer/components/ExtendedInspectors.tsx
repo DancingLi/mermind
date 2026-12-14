@@ -69,7 +69,11 @@ import {
   updateNetworkNode,
 } from '@shared/mermaid/networkOps';
 import { serializeNetwork } from '@shared/mermaid/networkSerializer';
-import { computeNetworkPositions, pickOpenPositionNear } from '../utils/networkLayout';
+import {
+  computeNetworkPositions,
+  measureNewNetworkNode,
+  pickOpenPositionNear,
+} from '../utils/networkLayout';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
 import { getDict } from '../i18n';
 import { COLOR_SWATCHES } from '../themes/themes';
@@ -97,6 +101,7 @@ const SEQUENCE_ARROWS: Array<{ id: SequenceArrowType; zh: string; en: string }> 
 export const ExtendedInspectors: React.FC = () => {
   const tab = useAppStore(getActiveTab);
   const lang = useAppStore((s) => s.lang);
+  const fullText = useAppStore((s) => s.fullTextLabels);
   const updateActiveCode = useAppStore((s) => s.updateActiveCode);
   const setSelection = useAppStore((s) => s.setSelection);
   const dict = getDict(lang);
@@ -1321,10 +1326,17 @@ export const ExtendedInspectors: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  const positions = computeNetworkPositions(ast, false);
-                  const pos = pickOpenPositionNear(ast, node.id, positions);
+                  const label = lang === 'zh' ? '新概念' : 'New Idea';
+                  const positions = computeNetworkPositions(ast, false, fullText);
+                  const pos = pickOpenPositionNear(
+                    ast,
+                    node.id,
+                    positions,
+                    measureNewNetworkNode(label, fullText),
+                    fullText,
+                  );
                   const { ast: next, newNodeId } = addNetworkNode(ast, {
-                    label: lang === 'zh' ? '新概念' : 'New Idea',
+                    label,
                     position: pos,
                     connectFromId: node.id,
                     edgeStyle: 'line',

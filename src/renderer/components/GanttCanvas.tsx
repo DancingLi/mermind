@@ -27,6 +27,8 @@ import { serializeGantt } from '@shared/mermaid/ganttSerializer';
 import type { DiagramTheme } from '../themes/themes';
 import { useAppStore } from '../store/useAppStore';
 import { useCanvasPanZoom } from '../utils/useCanvasPanZoom';
+import { estimateTextWidth, estimateWrappedLines } from '../utils/layout';
+import { useCenterOnSearchFocusElement } from '../utils/useSearchFocus';
 
 interface GanttCanvasProps {
   ast: GanttAST;
@@ -54,12 +56,33 @@ type DragState =
     };
 
 type RowEntry =
-  | { type: 'section'; section: GanttSection; rowIndex: number }
-  | { type: 'task'; task: GanttTask; resolved: ResolvedGanttTask; rowIndex: number; sectionIdx: number };
+  | { type: 'section'; section: GanttSection; rowIndex: number; height: number }
+  | {
+      type: 'task';
+      task: GanttTask;
+      resolved: ResolvedGanttTask;
+      rowIndex: number;
+      sectionIdx: number;
+      height: number;
+    };
 
 const LEFT_COL_WIDTH = 248;
 const ROW_HEIGHT = 40;
 const SECTION_HEIGHT = 34;
+/** `text-xs` line height */
+const TEXT_LINE_H = 16;
+/** Room left for a label in the left column beside the add button / status dot and duration */
+const SECTION_TEXT_W = 192;
+const TASK_TEXT_W = 172;
+
+function wrappedLines(text: string, boxW: number): number {
+  return estimateWrappedLines(estimateTextWidth(text, 12), boxW);
+}
+
+/** Whether a task label (plus the duration badge on wide bars) is too long to fit inside its bar */
+function barLabelOverflows(label: string, widthPx: number): boolean {
+  return estimateTextWidth(label, 11) + 16 + (widthPx > 66 ? 30 : 0) > widthPx;
+}
 
 export const GanttCanvas: React.FC<GanttCanvasProps> = ({
   ast,
@@ -73,6 +96,7 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
   const updateActiveCode = useAppStore((s) => s.updateActiveCode);
   const setSelection = useAppStore((s) => s.setSelection);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
+  const fullText = useAppStore((s) => s.fullTextLabels);
 
   const dayWidth = 34;
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -93,11 +117,14 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
     zoomOut,
     fitToViewport,
     consumeJustPanned,
+    centerOnElement,
   } = useCanvasPanZoom({
     viewportRef: containerRef,
     contentRef,
     fitViewTrigger,
   });
+
+  useCenterOnSearchFocusElement(contentRef, centerOnElement);
 
   useEffect(() => {
     setTitleDraft(ast.title);
@@ -133,43 +160,58 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
   const rows = useMemo(() => {
     const out: RowEntry[] = [];
     let rowIdx = 0;
+    // Rows only grow past their compact height when full-text mode wraps a long label
+    const sectionHeight = (title: string) =>
+      fullText ? Math.max(SECTION_HEIGHT, wrappedLines(title, SECTION_TEXT_W) * TEXT_LINE_H + 14) : SECTION_HEIGHT;
+    const taskHeight = (label: string) =>
+      fullText ? Math.max(ROW_HEIGHT, wrappedLines(label, TASK_TEXT_W) * TEXT_LINE_H + 16) : ROW_HEIGHT;
 
     // Unsectioned tasks first
     for (const task of ast.tasks) {
       if (!task.sectionId) {
         const resolved = schedule.byUid.get(task.uid);
         if (resolved) {
-          out.push({ type: 'task', task, resolved, rowIndex: rowIdx++, sectionIdx: 0 });
+          out.push({
+            type: 'task',
+            task,
+            resolved,
+            rowIndex: rowIdx++,
+            sectionIdx: 0,
+            height: taskHeight(task.label),
+          });
         }
       }
     }
 
     ast.sections.forEach((section, secIdx) => {
-      out.push({ type: 'section', section, rowIndex: rowIdx++ });
+      out.push({ type: 'section', section, rowIndex: rowIdx++, height: sectionHeight(section.title) });
       for (const task of ast.tasks) {
         if (task.sectionId === section.uid) {
           const resolved = schedule.byUid.get(task.uid);
           if (resolved) {
-            out.push({ type: 'task', task, resolved, rowIndex: rowIdx++, sectionIdx: secIdx });
+            out.push({
+              type: 'task',
+              task,
+              resolved,
+              rowIndex: rowIdx++,
+              sectionIdx: secIdx,
+              height: taskHeight(task.label),
+            });
           }
         }
       }
     });
 
     return out;
-  }, [ast.sections, ast.tasks, schedule]);
+  }, [ast.sections, ast.tasks, schedule, fullText]);
 
   // Compute cumulative Y center for each task uid (for dependency arrows)
   const taskYCenters = useMemo(() => {
     const map = new Map<string, number>();
     let y = 0;
     for (const r of rows) {
-      if (r.type === 'section') {
-        y += SECTION_HEIGHT;
-      } else {
-        map.set(r.task.uid, y + ROW_HEIGHT / 2);
-        y += ROW_HEIGHT;
-      }
+      if (r.type === 'task') map.set(r.task.uid, y + r.height / 2);
+      y += r.height;
     }
     return { map, totalHeight: Math.max(120, y) };
   }, [rows]);
@@ -304,7 +346,21 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
     }
   };
 
-  const timelineWidth = schedule.totalDays * dayWidth;
+  const daysWidth = schedule.totalDays * dayWidth;
+  // In full-text mode a label too long for its bar is drawn just past the bar's end
+  const timelineWidth = useMemo(() => {
+    if (!fullText) return daysWidth;
+    let right = daysWidth;
+    for (const row of rows) {
+      if (row.type !== 'task' || row.resolved.isMilestone) continue;
+      const left = diffDays(schedule.minMs, row.resolved.startMs) * dayWidth;
+      const width = Math.max(dayWidth * 0.75, row.resolved.durationDays * dayWidth);
+      if (barLabelOverflows(row.task.label, width)) {
+        right = Math.max(right, left + width + 6 + estimateTextWidth(row.task.label, 11) + 16);
+      }
+    }
+    return Math.ceil(right);
+  }, [fullText, daysWidth, rows, schedule.minMs, dayWidth]);
   const dayTicks = useMemo(() => {
     const list: Array<{ dayIdx: number; iso: string; shortLabel: string; isWeekend: boolean }> = [];
     const msPerDay = 24 * 60 * 60 * 1000;
@@ -431,15 +487,18 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                   const sec = row.section;
                   const selected = selectedNodeId === sec.uid;
                   const editing = editingNodeId === sec.uid;
+                  const isMatch = q.length > 0 && sec.title.toLowerCase().includes(q);
                   return (
                     <div
                       key={sec.uid}
-                      style={{ height: SECTION_HEIGHT }}
+                      data-search-id={sec.uid}
+                      style={{ height: row.height }}
                       onClick={() => setSelection({ nodeId: sec.uid })}
                       onDoubleClick={() => setEditingNodeId(sec.uid)}
                       className={[
                         'group flex cursor-pointer items-center justify-between border-b border-[var(--mm-border)] bg-[var(--mm-surface-muted)]/55 px-3 text-xs font-semibold text-[var(--mm-text)] transition',
                         selected ? 'ring-2 ring-inset ring-sky-500' : 'hover:bg-[var(--mm-surface-muted)]',
+                        isMatch ? 'bg-amber-400/15' : '',
                       ].join(' ')}
                     >
                       {editing ? (
@@ -462,7 +521,9 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                           className="w-full rounded border border-sky-500 bg-[var(--mm-bg)] px-1.5 py-0.5 text-xs font-semibold outline-none"
                         />
                       ) : (
-                        <span className="truncate">{sec.title}</span>
+                        <span className={fullText ? 'whitespace-normal break-words [overflow-wrap:anywhere]' : 'truncate'}>
+                          {sec.title}
+                        </span>
                       )}
                       <button
                         type="button"
@@ -493,7 +554,8 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                 return (
                   <div
                     key={task.uid}
-                    style={{ height: ROW_HEIGHT }}
+                    data-search-id={task.uid}
+                    style={{ height: row.height }}
                     onClick={() => setSelection({ nodeId: task.uid })}
                     onDoubleClick={() => setEditingNodeId(task.uid)}
                     className={[
@@ -541,7 +603,14 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                           className="w-full rounded border border-sky-500 bg-[var(--mm-bg)] px-1.5 py-0.5 text-xs outline-none"
                         />
                       ) : (
-                        <span className="truncate font-medium">{task.label}</span>
+                        <span
+                          className={[
+                            'font-medium',
+                            fullText ? 'whitespace-normal break-words [overflow-wrap:anywhere]' : 'truncate',
+                          ].join(' ')}
+                        >
+                          {task.label}
+                        </span>
                       )}
                     </div>
                     <span className="shrink-0 font-mono text-[10px] text-[var(--mm-text-muted)]">
@@ -659,7 +728,7 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                     return (
                       <div
                         key={`tl_${row.section.uid}`}
-                        style={{ height: SECTION_HEIGHT }}
+                        style={{ height: row.height }}
                         onClick={() => setSelection({ nodeId: row.section.uid })}
                         className="border-b border-[var(--mm-border)] bg-[var(--mm-surface-muted)]/35"
                       />
@@ -685,11 +754,12 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                   const leftPx = offsetDays * dayWidth;
                   const widthPx = Math.max(dayWidth * 0.75, displayDuration * dayWidth);
                   const colors = getBarColors(task, sectionIdx);
+                  const labelOutside = fullText && barLabelOverflows(task.label, widthPx);
 
                   return (
                     <div
                       key={`tl_${task.uid}`}
-                      style={{ height: ROW_HEIGHT }}
+                      style={{ height: row.height }}
                       onClick={() => setSelection({ nodeId: task.uid })}
                       className={[
                         'relative flex items-center border-b border-[var(--mm-border)]/50',
@@ -754,7 +824,7 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                             isMatch ? 'ring-2 ring-amber-400 ring-offset-1' : '',
                           ].join(' ')}
                         >
-                          <span className="truncate">{task.label}</span>
+                          {labelOutside ? <span /> : <span className="truncate">{task.label}</span>}
                           {widthPx > 66 && (
                             <span className="ml-1 shrink-0 font-mono text-[10px] opacity-80">
                               {displayDuration}d
@@ -777,6 +847,14 @@ export const GanttCanvas: React.FC<GanttCanvasProps> = ({
                             className="absolute bottom-0 right-0 top-0 w-2.5 cursor-ew-resize bg-black/0 transition hover:bg-black/20"
                           />
                         </div>
+                      )}
+                      {!resolved.isMilestone && labelOutside && (
+                        <span
+                          style={{ left: leftPx + widthPx + 6 }}
+                          className="pointer-events-none absolute whitespace-nowrap text-[11px] font-medium text-[var(--mm-text)]"
+                        >
+                          {task.label}
+                        </span>
                       )}
                     </div>
                   );

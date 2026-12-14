@@ -22,6 +22,15 @@ export function estimateTextWidth(text: string, fontSize = 13): number {
   return Math.ceil(units * fontSize);
 }
 
+/**
+ * Estimated wrapped-line count. Word wrapping breaks lines earlier than a pure
+ * glyph-width estimate predicts, so text that wraps gets a little slack.
+ */
+export function estimateWrappedLines(textW: number, boxW: number): number {
+  if (textW <= boxW) return 1;
+  return Math.ceil((textW * 1.12) / Math.max(1, boxW));
+}
+
 export interface MindmapFlowNodeData extends Record<string, unknown> {
   node: MindmapNode;
   depth: number;

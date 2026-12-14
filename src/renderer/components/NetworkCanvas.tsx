@@ -36,11 +36,13 @@ import type { DiagramTheme } from '../themes/themes';
 import {
   getNetworkPerimeterPoint,
   layoutNetwork,
+  measureNewNetworkNode,
   pickOpenPositionNear,
   type NetworkRFEdgeData,
   type NetworkRFNodeData,
 } from '../utils/networkLayout';
 import { useAppStore } from '../store/useAppStore';
+import { useCenterOnSearchFocus } from '../utils/useSearchFocus';
 
 interface NetworkCanvasProps {
   ast: NetworkAST;
@@ -81,7 +83,7 @@ const NetworkNodeCard: React.FC<NodeProps<Node<NetworkRFNodeData>>> = ({
   data,
   selected,
 }) => {
-  const { node, theme, isSearchMatch } = data;
+  const { node, theme, isSearchMatch, fullText, textBoxW } = data;
   const activeTab = useAppStore((s) => s.tabs.find((t) => t.id === s.activeTabId));
   const updateActiveCode = useAppStore((s) => s.updateActiveCode);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
@@ -215,7 +217,14 @@ const NetworkNodeCard: React.FC<NodeProps<Node<NetworkRFNodeData>>> = ({
             className={`nodrag nopan w-full bg-transparent text-center outline-none ${textSizeCls}`}
           />
         ) : (
-          <span className={`line-clamp-2 break-words leading-snug ${textSizeCls}`}>
+          <span
+            style={fullText ? { maxWidth: textBoxW } : undefined}
+            className={[
+              'break-words leading-snug',
+              fullText ? 'whitespace-normal [overflow-wrap:anywhere]' : 'line-clamp-2',
+              textSizeCls,
+            ].join(' ')}
+          >
             {node.label}
           </span>
         )}
@@ -457,6 +466,7 @@ const NetworkCanvasInner: React.FC<NetworkCanvasProps> = ({
   const setSelection = useAppStore((s) => s.setSelection);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
   const lang = useAppStore((s) => s.lang);
+  const fullText = useAppStore((s) => s.fullTextLabels);
 
   const [draggingPos, setDraggingPos] = useState<{ id: string; x: number; y: number } | null>(null);
   const [editingEdgeId, setEditingEdgeId] = useState<string | undefined>(undefined);
@@ -464,9 +474,13 @@ const NetworkCanvasInner: React.FC<NetworkCanvasProps> = ({
   const hasFittedInitial = useRef(false);
 
   const layouted = useMemo(
-    () => layoutNetwork(ast, theme, searchQuery),
-    [ast, theme, searchQuery],
+    () => layoutNetwork(ast, theme, searchQuery, fullText),
+    [ast, theme, searchQuery, fullText],
   );
+  const newNodeLabel = lang === 'zh' ? '新概念' : 'New Idea';
+  const newNodeDims = useMemo(() => measureNewNetworkNode(newNodeLabel, fullText), [newNodeLabel, fullText]);
+
+  useCenterOnSearchFocus(layouted.nodes);
 
   const nodes = useMemo(
     () =>
@@ -550,9 +564,9 @@ const NetworkCanvasInner: React.FC<NetworkCanvasProps> = ({
         }
         if (selectedNodeId) {
           e.preventDefault();
-          const pos = pickOpenPositionNear(ast, selectedNodeId, layouted.positions);
+          const pos = pickOpenPositionNear(ast, selectedNodeId, layouted.positions, newNodeDims, fullText);
           const { ast: nextAst, newNodeId } = addNetworkNode(ast, {
-            label: lang === 'zh' ? '新概念' : 'New Idea',
+            label: newNodeLabel,
             position: pos,
             connectFromId: selectedNodeId,
             edgeStyle: 'line',
@@ -569,9 +583,9 @@ const NetworkCanvasInner: React.FC<NetworkCanvasProps> = ({
         const anchorId = selectedNodeId ?? ast.nodes[0]?.id;
         if (!anchorId) return;
         e.preventDefault();
-        const pos = pickOpenPositionNear(ast, anchorId, layouted.positions);
+        const pos = pickOpenPositionNear(ast, anchorId, layouted.positions, newNodeDims, fullText);
         const { ast: nextAst, newNodeId } = addNetworkNode(ast, {
-          label: lang === 'zh' ? '新概念' : 'New Idea',
+          label: newNodeLabel,
           position: pos,
           connectFromId: anchorId,
           edgeStyle: 'line',
@@ -608,7 +622,9 @@ const NetworkCanvasInner: React.FC<NetworkCanvasProps> = ({
     selectedEdgeId,
     editingNodeId,
     editingEdgeId,
-    lang,
+    newNodeLabel,
+    newNodeDims,
+    fullText,
     updateActiveCode,
     setEditingNodeId,
   ]);
@@ -656,8 +672,8 @@ const NetworkCanvasInner: React.FC<NetworkCanvasProps> = ({
       }
 
       const { ast: nextAst, newNodeId } = addNetworkNode(ast, {
-        label: lang === 'zh' ? '新概念' : 'New Idea',
-        position: { x: Math.round(flowPos.x - 41), y: Math.round(flowPos.y - 41) },
+        label: newNodeLabel,
+        position: { x: Math.round(flowPos.x - newNodeDims.w / 2), y: Math.round(flowPos.y - newNodeDims.h / 2) },
         connectFromId: fromId,
         edgeStyle: 'line',
       });
@@ -666,7 +682,7 @@ const NetworkCanvasInner: React.FC<NetworkCanvasProps> = ({
         editingNodeId: newNodeId,
       });
     },
-    [ast, lang, screenToFlowPosition, updateActiveCode],
+    [ast, newNodeLabel, newNodeDims, screenToFlowPosition, updateActiveCode],
   );
 
   const handlePaneDoubleClick = useCallback(
@@ -675,15 +691,15 @@ const NetworkCanvasInner: React.FC<NetworkCanvasProps> = ({
       if (!target || !target.classList.contains('react-flow__pane')) return;
       const flowPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
       const { ast: nextAst, newNodeId } = addNetworkNode(ast, {
-        label: lang === 'zh' ? '新概念' : 'New Idea',
-        position: { x: Math.round(flowPos.x - 41), y: Math.round(flowPos.y - 41) },
+        label: newNodeLabel,
+        position: { x: Math.round(flowPos.x - newNodeDims.w / 2), y: Math.round(flowPos.y - newNodeDims.h / 2) },
       });
       updateActiveCode(serializeNetwork(nextAst), {
         selectNodeId: newNodeId,
         editingNodeId: newNodeId,
       });
     },
-    [ast, lang, screenToFlowPosition, updateActiveCode],
+    [ast, newNodeLabel, newNodeDims, screenToFlowPosition, updateActiveCode],
   );
 
   const ctxValue = useMemo(

@@ -58,6 +58,8 @@ interface PersistedPrefs {
   codePaneVisible: boolean;
   splitRatio: number;
   mindmapLayout: MindmapLayoutMode;
+  /** Show node labels in full instead of truncating long text with an ellipsis */
+  fullTextLabels: boolean;
 }
 
 interface PersistedDraftTab {
@@ -84,6 +86,7 @@ function loadPrefs(): PersistedPrefs {
         codePaneVisible: p.codePaneVisible !== undefined ? Boolean(p.codePaneVisible) : true,
         splitRatio: typeof p.splitRatio === 'number' ? Math.min(0.65, Math.max(0.2, p.splitRatio)) : 0.35,
         mindmapLayout: p.mindmapLayout === 'balanced' || p.mindmapLayout === 'down' ? p.mindmapLayout : 'right',
+        fullTextLabels: Boolean(p.fullTextLabels),
       };
     }
   } catch {
@@ -96,6 +99,7 @@ function loadPrefs(): PersistedPrefs {
     codePaneVisible: true,
     splitRatio: 0.35,
     mindmapLayout: 'right',
+    fullTextLabels: false,
   };
 }
 
@@ -105,6 +109,18 @@ function savePrefs(prefs: PersistedPrefs): void {
   } catch {
     // ignore
   }
+}
+
+function currentPrefs(s: PersistedPrefs): PersistedPrefs {
+  return {
+    lang: s.lang,
+    darkMode: s.darkMode,
+    diagramTheme: s.diagramTheme,
+    codePaneVisible: s.codePaneVisible,
+    splitRatio: s.splitRatio,
+    mindmapLayout: s.mindmapLayout,
+    fullTextLabels: s.fullTextLabels,
+  };
 }
 
 function parseCodeForTab(
@@ -296,9 +312,15 @@ interface AppState {
   codePaneVisible: boolean;
   splitRatio: number;
   mindmapLayout: MindmapLayoutMode;
+  fullTextLabels: boolean;
   viewMode: ViewMode;
   fitViewTrigger: number;
   searchQuery: string;
+  findOpen: boolean;
+  /** Bumped on every request to open the find bar so it can refocus its input */
+  findFocusSeq: number;
+  /** The search match the canvas should bring into view; `seq` changes on every request */
+  searchFocus: { id: string; seq: number } | null;
   toastMessage: string | null;
   dshStatus: DshStatus | null;
   dshSending: boolean;
@@ -332,16 +354,23 @@ interface AppState {
   setSelection: (sel: { nodeId?: string; edgeId?: string; subgraphId?: string }) => void;
   setEditingNodeId: (nodeId?: string) => void;
   toggleCollapseUid: (uid: string) => void;
+  /** Expand the given collapsed nodes of the active tab */
+  revealNodes: (uids: string[]) => void;
   setLang: (lang: Language) => void;
   toggleDarkMode: () => void;
   setDiagramTheme: (theme: DiagramThemeId) => void;
   toggleCodePane: () => void;
   setSplitRatio: (ratio: number) => void;
   setMindmapLayout: (layout: MindmapLayoutMode) => void;
+  toggleFullTextLabels: () => void;
   setViewMode: (mode: ViewMode) => void;
   toggleViewMode: () => void;
   triggerFitView: () => void;
   setSearchQuery: (q: string) => void;
+  openFind: () => void;
+  /** Close the find bar and clear the query so match highlights disappear */
+  closeFind: () => void;
+  focusSearchMatch: (id: string) => void;
   showToast: (msg: string, durationMs?: number) => void;
   /** Append images to a tab; returns how many fit under the per-message limit. */
   addAttachments: (tabId: string, images: DshImage[]) => number;
@@ -373,9 +402,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   codePaneVisible: initialPrefs.codePaneVisible,
   splitRatio: initialPrefs.splitRatio,
   mindmapLayout: initialPrefs.mindmapLayout,
+  fullTextLabels: initialPrefs.fullTextLabels,
   viewMode: 'visual',
   fitViewTrigger: 0,
   searchQuery: '',
+  findOpen: false,
+  findFocusSeq: 0,
+  searchFocus: null,
   toastMessage: null,
   dshStatus: null,
   dshSending: false,
@@ -585,16 +618,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
-  setLang: (lang) => {
-    const s = get();
-    savePrefs({
-      lang,
-      darkMode: s.darkMode,
-      diagramTheme: s.diagramTheme,
-      codePaneVisible: s.codePaneVisible,
-      splitRatio: s.splitRatio,
-      mindmapLayout: s.mindmapLayout,
+  revealNodes: (uids) => {
+    const { tabs, activeTabId } = get();
+    const reveal = new Set(uids);
+    const active = tabs.find((t) => t.id === activeTabId);
+    if (!active || !active.collapsedUids.some((u) => reveal.has(u))) return;
+    set({
+      tabs: tabs.map((t) =>
+        t.id === activeTabId ? { ...t, collapsedUids: t.collapsedUids.filter((u) => !reveal.has(u)) } : t,
+      ),
     });
+  },
+
+  setLang: (lang) => {
+    savePrefs({ ...currentPrefs(get()), lang });
     set({ lang });
   },
 
@@ -607,76 +644,50 @@ export const useAppStore = create<AppState>((set, get) => ({
         : !darkMode && s.diagramTheme === 'modern-dark'
           ? 'clean-light'
           : s.diagramTheme;
-    savePrefs({
-      lang: s.lang,
-      darkMode,
-      diagramTheme,
-      codePaneVisible: s.codePaneVisible,
-      splitRatio: s.splitRatio,
-      mindmapLayout: s.mindmapLayout,
-    });
+    savePrefs({ ...currentPrefs(s), darkMode, diagramTheme });
     set({ darkMode, diagramTheme });
   },
 
   setDiagramTheme: (diagramTheme) => {
     const s = get();
     const darkMode = diagramTheme === 'modern-dark' ? true : s.darkMode && diagramTheme !== 'clean-light' && diagramTheme !== 'warm-paper' && diagramTheme !== 'ocean-blue';
-    savePrefs({
-      lang: s.lang,
-      darkMode,
-      diagramTheme,
-      codePaneVisible: s.codePaneVisible,
-      splitRatio: s.splitRatio,
-      mindmapLayout: s.mindmapLayout,
-    });
+    savePrefs({ ...currentPrefs(s), darkMode, diagramTheme });
     set({ diagramTheme, darkMode });
   },
 
   toggleCodePane: () => {
     const s = get();
     const codePaneVisible = !s.codePaneVisible;
-    savePrefs({
-      lang: s.lang,
-      darkMode: s.darkMode,
-      diagramTheme: s.diagramTheme,
-      codePaneVisible,
-      splitRatio: s.splitRatio,
-      mindmapLayout: s.mindmapLayout,
-    });
+    savePrefs({ ...currentPrefs(s), codePaneVisible });
     set({ codePaneVisible });
   },
 
   setSplitRatio: (splitRatio) => {
     const clamped = Math.min(0.65, Math.max(0.2, splitRatio));
-    const s = get();
-    savePrefs({
-      lang: s.lang,
-      darkMode: s.darkMode,
-      diagramTheme: s.diagramTheme,
-      codePaneVisible: s.codePaneVisible,
-      splitRatio: clamped,
-      mindmapLayout: s.mindmapLayout,
-    });
+    savePrefs({ ...currentPrefs(get()), splitRatio: clamped });
     set({ splitRatio: clamped });
   },
 
   setMindmapLayout: (mindmapLayout) => {
     const s = get();
-    savePrefs({
-      lang: s.lang,
-      darkMode: s.darkMode,
-      diagramTheme: s.diagramTheme,
-      codePaneVisible: s.codePaneVisible,
-      splitRatio: s.splitRatio,
-      mindmapLayout,
-    });
+    savePrefs({ ...currentPrefs(s), mindmapLayout });
     set({ mindmapLayout, fitViewTrigger: s.fitViewTrigger + 1 });
+  },
+
+  toggleFullTextLabels: () => {
+    const fullTextLabels = !get().fullTextLabels;
+    savePrefs({ ...currentPrefs(get()), fullTextLabels });
+    set({ fullTextLabels });
   },
 
   setViewMode: (viewMode) => set({ viewMode }),
   toggleViewMode: () => set((s) => ({ viewMode: s.viewMode === 'visual' ? 'preview' : 'visual' })),
   triggerFitView: () => set((s) => ({ fitViewTrigger: s.fitViewTrigger + 1 })),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
+  openFind: () => set((s) => ({ findOpen: true, findFocusSeq: s.findFocusSeq + 1 })),
+  closeFind: () => set({ findOpen: false, searchQuery: '' }),
+  focusSearchMatch: (id) =>
+    set((s) => ({ searchFocus: { id, seq: (s.searchFocus?.seq ?? 0) + 1 } })),
 
   showToast: (msg, durationMs = 2200) => {
     if (toastTimer) clearTimeout(toastTimer);

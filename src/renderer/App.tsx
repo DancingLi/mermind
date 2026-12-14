@@ -16,6 +16,7 @@ import { OrgChartCanvas } from './components/OrgChartCanvas';
 import { NetworkCanvas } from './components/NetworkCanvas';
 import { MermaidPreview } from './components/MermaidPreview';
 import { InspectorPanel } from './components/InspectorPanel';
+import { FindBar } from './components/FindBar';
 import { StatusBar } from './components/StatusBar';
 import { AttachmentTray } from './components/DshControls';
 import {
@@ -64,6 +65,7 @@ export const App: React.FC = () => {
   const setUpdateModalOpen = useAppStore((s) => s.setUpdateModalOpen);
   const setUpdateState = useAppStore((s) => s.setUpdateState);
   const setMarkdownImportCandidate = useAppStore((s) => s.setMarkdownImportCandidate);
+  const toggleFullTextLabels = useAppStore((s) => s.toggleFullTextLabels);
 
   const dict = getDict(lang);
   const theme = DIAGRAM_THEMES[diagramTheme];
@@ -186,6 +188,17 @@ export const App: React.FC = () => {
     [dict.statusBar.saved, markTabSaved, showToast],
   );
 
+  // Cmd/Ctrl+F: open the canvas find bar, or explain why it is unavailable in preview mode
+  const openCanvasFind = useCallback(() => {
+    const state = useAppStore.getState();
+    const active = getActiveTab(state);
+    if (state.viewMode !== 'visual' || active.detection.kind === 'other') {
+      state.showToast(getDict(state.lang).find.unavailable, 3200);
+      return;
+    }
+    state.openFind();
+  }, []);
+
   // Listen to Electron native menu IPC events
   useEffect(() => {
     if (!window.mermindAPI) return;
@@ -241,6 +254,12 @@ export const App: React.FC = () => {
         case 'fit-view':
           triggerFitView();
           break;
+        case 'open-find':
+          openCanvasFind();
+          break;
+        case 'toggle-full-text':
+          toggleFullTextLabels();
+          break;
         case 'open-shortcuts':
           setShortcutsModalOpen(true);
           break;
@@ -262,11 +281,13 @@ export const App: React.FC = () => {
     handleOpenFile,
     handleOpenPayload,
     handleSaveFile,
+    openCanvasFind,
     redo,
     setExportModalOpen,
     setShortcutsModalOpen,
     setTemplateModalOpen,
     setUpdateModalOpen,
+    toggleFullTextLabels,
     toggleCodePane,
     toggleViewMode,
     triggerFitView,
@@ -308,6 +329,11 @@ export const App: React.FC = () => {
       } else if (key === 'e') {
         e.preventDefault();
         setExportModalOpen(true);
+      } else if (key === 'f' && !e.shiftKey && !e.altKey) {
+        // Inside the code pane CodeMirror opens its own search panel
+        if ((e.target as HTMLElement)?.closest('.cm-editor')) return;
+        e.preventDefault();
+        openCanvasFind();
       } else if (key === 'p' && e.shiftKey) {
         e.preventDefault();
         toggleViewMode();
@@ -332,6 +358,7 @@ export const App: React.FC = () => {
     handleImportMarkdown,
     handleOpenFile,
     handleSaveFile,
+    openCanvasFind,
     redo,
     setExportModalOpen,
     setShortcutsModalOpen,
@@ -544,6 +571,7 @@ export const App: React.FC = () => {
         {/* Right Canvas Viewport */}
         <section className="relative min-w-0 flex-1 overflow-hidden">
           {renderCanvas()}
+          <FindBar />
           <InspectorPanel />
         </section>
       </main>

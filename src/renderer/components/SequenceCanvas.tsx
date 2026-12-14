@@ -10,7 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { SequenceAST } from '@shared/types';
+import type { SequenceAST, SequenceItem } from '@shared/types';
 import {
   addSequenceMessage,
   addSequenceParticipant,
@@ -24,6 +24,8 @@ import { serializeSequence } from '@shared/mermaid/sequenceSerializer';
 import type { DiagramTheme } from '../themes/themes';
 import { useAppStore } from '../store/useAppStore';
 import { useCanvasPanZoom } from '../utils/useCanvasPanZoom';
+import { estimateTextWidth, estimateWrappedLines } from '../utils/layout';
+import { useCenterOnSearchFocusElement } from '../utils/useSearchFocus';
 
 interface SequenceCanvasProps {
   ast: SequenceAST;
@@ -39,6 +41,80 @@ const PAD_X = 110;
 const HEADER_H = 82;
 const ROW_H = 58;
 const FOOTER_H = 68;
+/** `text-xs` line height */
+const TEXT_LINE_H = 16;
+/** Room for a participant name inside its 144px header / footer box */
+const PARTICIPANT_TEXT_W = 118;
+
+interface SequenceRowLayout {
+  top: number;
+  height: number;
+  /** Y of a message arrow within its row */
+  arrowY: number;
+}
+
+function textLines(text: string, boxW: number, fullText: boolean): number {
+  return fullText ? estimateWrappedLines(estimateTextWidth(text, 12), boxW) : 1;
+}
+
+function messageLabelBox(x1: number, x2: number, isSelf: boolean): { left: number; width: number } {
+  const leftX = Math.min(x1, x2);
+  const rightX = Math.max(x1, x2);
+  return {
+    left: isSelf ? x1 + 60 : Math.max(44, leftX + 8),
+    width: isSelf ? 160 : Math.max(120, rightX - leftX - 16),
+  };
+}
+
+function noteBox(
+  item: Extract<SequenceItem, { type: 'note' }>,
+  participantX: Map<string, number>,
+): { left: number; width: number } {
+  const xs = item.actors.map((a) => participantX.get(a) ?? PAD_X);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  if (item.placement === 'right of') return { left: maxX + 12, width: 152 };
+  if (item.placement === 'left of') return { left: Math.max(44, minX - 164), width: 152 };
+  return { left: minX - 68, width: Math.max(136, maxX - minX + 136) };
+}
+
+/**
+ * Row geometry for the sequence board. Rows keep their fixed compact height unless
+ * full-text mode wraps a message or note onto more lines.
+ */
+function layoutSequenceRows(
+  ast: SequenceAST,
+  participantX: Map<string, number>,
+  fullText: boolean,
+): { rows: SequenceRowLayout[]; totalHeight: number } {
+  const rows: SequenceRowLayout[] = [];
+  let top = 0;
+  for (const item of ast.items) {
+    let height = ROW_H;
+    let arrowY = 36;
+    if (item.type === 'message') {
+      const x1 = participantX.get(item.from) ?? PAD_X;
+      const x2 = participantX.get(item.to) ?? PAD_X;
+      const isSelf = item.from === item.to;
+      const { width } = messageLabelBox(x1, x2, isSelf);
+      const textW = width - 16 - (ast.autonumber ? 22 : 0);
+      const labelH = textLines(item.text, textW, fullText) * TEXT_LINE_H + 4;
+      if (isSelf) {
+        height = Math.max(ROW_H, labelH + 18);
+      } else {
+        arrowY = labelH + 16;
+        height = Math.max(ROW_H, arrowY + 22);
+      }
+    } else if (item.type === 'note') {
+      const { width } = noteBox(item, participantX);
+      const boxH = textLines(item.text, width - 22, fullText) * TEXT_LINE_H + 14;
+      height = Math.max(ROW_H, boxH + 16);
+    }
+    rows.push({ top, height, arrowY });
+    top += height;
+  }
+  return { rows, totalHeight: top };
+}
 
 export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
   ast,
@@ -52,6 +128,7 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
   const updateActiveCode = useAppStore((s) => s.updateActiveCode);
   const setSelection = useAppStore((s) => s.setSelection);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
+  const fullText = useAppStore((s) => s.fullTextLabels);
 
   const [inlineDraft, setInlineDraft] = useState('');
   const inlineInputRef = useRef<HTMLInputElement | null>(null);
@@ -67,11 +144,14 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
     zoomOut,
     fitToViewport,
     consumeJustPanned,
+    centerOnElement,
   } = useCanvasPanZoom({
     viewportRef: containerRef,
     contentRef,
     fitViewTrigger,
   });
+
+  useCenterOnSearchFocusElement(contentRef, centerOnElement);
 
   useEffect(() => {
     if (!editingNodeId) return;
@@ -182,8 +262,22 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
 
   const q = searchQuery.trim().toLowerCase();
   const boardWidth = Math.max(520, PAD_X * 2 + Math.max(1, ast.participants.length - 1) * COL_GAP + 76);
-  const bodyHeight = Math.max(120, ast.items.length * ROW_H + 28);
-  const boardHeight = HEADER_H + bodyHeight + FOOTER_H;
+  const rowLayout = useMemo(
+    () => layoutSequenceRows(ast, participantX, fullText),
+    [ast, participantX, fullText],
+  );
+  // Wrapped participant names push the lifelines down / the footer taller
+  const extraNameH = Math.max(
+    0,
+    ...ast.participants.map(
+      (p) => (textLines(p.alias || p.id, PARTICIPANT_TEXT_W, fullText) - 1) * TEXT_LINE_H,
+    ),
+  );
+  const headerH = HEADER_H + extraNameH;
+  const footerH = FOOTER_H + extraNameH;
+  const bodyHeight = Math.max(120, rowLayout.totalHeight + 28);
+  const boardHeight = headerH + bodyHeight + footerH;
+  const wrapCls = 'whitespace-normal break-words [overflow-wrap:anywhere]';
 
   let msgNum = 0;
 
@@ -238,9 +332,9 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                   <line
                     key={`life_${p.uid}`}
                     x1={cx}
-                    y1={HEADER_H - 6}
+                    y1={headerH - 6}
                     x2={cx}
-                    y2={HEADER_H + bodyHeight + 8}
+                    y2={headerH + bodyHeight + 8}
                     stroke={selectedNodeId === p.uid ? '#0ea5e9' : palette.stroke}
                     strokeOpacity={selectedNodeId === p.uid ? 0.85 : 0.38}
                     strokeWidth={selectedNodeId === p.uid ? 2.2 : 1.5}
@@ -264,6 +358,7 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
               return (
                 <div
                   key={`head_${p.uid}`}
+                  data-search-id={p.uid}
                   onClick={() => setSelection({ nodeId: p.uid })}
                   onDoubleClick={() => setEditingNodeId(p.uid)}
                   style={{
@@ -304,7 +399,9 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                       className="w-full bg-transparent text-center text-xs font-semibold outline-none"
                     />
                   ) : (
-                    <span className="w-full truncate text-xs font-semibold">{displayName}</span>
+                    <span className={['w-full text-xs font-semibold', fullText ? wrapCls : 'truncate'].join(' ')}>
+                      {displayName}
+                    </span>
                   )}
                   {p.alias && p.alias !== p.id && !editing && (
                     <span className="font-mono text-[10px] opacity-60">{p.id}</span>
@@ -336,9 +433,9 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
             </button>
 
             {/* Message, Note, and Raw Rows */}
-            <div style={{ marginTop: HEADER_H - 12 }} className="relative">
+            <div style={{ marginTop: headerH - 12 }} className="relative">
               {ast.items.map((item, idx) => {
-                const rowTop = idx * ROW_H;
+                const { top: rowTop, height: rowH, arrowY: ay } = rowLayout.rows[idx];
                 const selected = selectedNodeId === item.uid;
                 const editing = editingNodeId === item.uid;
 
@@ -356,15 +453,15 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                   const strokeColor = selected ? '#0ea5e9' : theme.flowEdgeColor;
                   const isMatch = q.length > 0 && item.text.toLowerCase().includes(q);
 
-                  const leftX = Math.min(x1, x2);
-                  const rightX = Math.max(x1, x2);
                   const labelCenterX = isSelf ? x1 + 66 : (x1 + x2) / 2;
+                  const labelBox = messageLabelBox(x1, x2, isSelf);
                   const dir = x2 >= x1 ? 1 : -1;
 
                   return (
                     <div
                       key={item.uid}
-                      style={{ top: rowTop, height: ROW_H }}
+                      data-search-id={item.uid}
+                      style={{ top: rowTop, height: rowH }}
                       onClick={() => setSelection({ nodeId: item.uid })}
                       onDoubleClick={() => setEditingNodeId(item.uid)}
                       className={[
@@ -418,7 +515,7 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                       {/* Arrow SVG */}
                       <svg
                         width={boardWidth}
-                        height={ROW_H}
+                        height={rowH}
                         className="pointer-events-none absolute inset-0 overflow-visible"
                       >
                         {isSelf ? (
@@ -439,9 +536,9 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                           <>
                             <line
                               x1={x1}
-                              y1={36}
+                              y1={ay}
                               x2={x2 - dir * (isCross ? 6 : 2)}
-                              y2={36}
+                              y2={ay}
                               stroke={strokeColor}
                               strokeWidth={2}
                               strokeDasharray={isDashed ? '6 4' : undefined}
@@ -449,19 +546,19 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                             {/* Right / target arrowhead */}
                             {isCross ? (
                               <g stroke={strokeColor} strokeWidth={2}>
-                                <line x1={x2 - 5} y1={31} x2={x2 + 5} y2={41} />
-                                <line x1={x2 + 5} y1={31} x2={x2 - 5} y2={41} />
+                                <line x1={x2 - 5} y1={ay - 5} x2={x2 + 5} y2={ay + 5} />
+                                <line x1={x2 + 5} y1={ay - 5} x2={x2 - 5} y2={ay + 5} />
                               </g>
                             ) : isAsync ? (
                               <polyline
-                                points={`${x2 - dir * 10},30 ${x2},36 ${x2 - dir * 10},42`}
+                                points={`${x2 - dir * 10},${ay - 6} ${x2},${ay} ${x2 - dir * 10},${ay + 6}`}
                                 fill="none"
                                 stroke={strokeColor}
                                 strokeWidth={2}
                               />
                             ) : hasFilledHead || isBi ? (
                               <polygon
-                                points={`${x2},36 ${x2 - dir * 10},31 ${x2 - dir * 10},41`}
+                                points={`${x2},${ay} ${x2 - dir * 10},${ay - 5} ${x2 - dir * 10},${ay + 5}`}
                                 fill={strokeColor}
                               />
                             ) : null}
@@ -469,7 +566,7 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                             {/* Left arrowhead for bidirectional */}
                             {isBi && (
                               <polygon
-                                points={`${x1},36 ${x1 + dir * 10},31 ${x1 + dir * 10},41`}
+                                points={`${x1},${ay} ${x1 + dir * 10},${ay - 5} ${x1 + dir * 10},${ay + 5}`}
                                 fill={strokeColor}
                               />
                             )}
@@ -480,15 +577,18 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                       {/* Message Text Label */}
                       <div
                         style={{
-                          left: isSelf ? x1 + 60 : Math.max(44, leftX + 8),
-                          width: isSelf ? 160 : Math.max(120, rightX - leftX - 16),
+                          left: labelBox.left,
+                          width: labelBox.width,
                           top: 6,
                         }}
                         className="absolute z-10 flex items-center justify-center"
                       >
                         <div
                           style={{ left: labelCenterX }}
-                          className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-[var(--mm-surface)]/92 px-2 py-0.5 text-xs text-[var(--mm-text)]"
+                          className={[
+                            'inline-flex max-w-full gap-1.5 rounded-md bg-[var(--mm-surface)]/92 px-2 py-0.5 text-xs text-[var(--mm-text)]',
+                            fullText ? 'items-start' : 'items-center',
+                          ].join(' ')}
                         >
                           {ast.autonumber && (
                             <span className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-blue-600 px-1 font-mono text-[10px] font-bold text-white">
@@ -515,7 +615,9 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                               className="min-w-[90px] rounded border border-sky-500 bg-[var(--mm-bg)] px-1.5 py-0.5 text-center text-xs outline-none"
                             />
                           ) : (
-                            <span className="truncate font-medium">{item.text}</span>
+                            <span className={['font-medium', fullText ? wrapCls : 'truncate'].join(' ')}>
+                              {item.text}
+                            </span>
                           )}
                         </div>
                       </div>
@@ -524,32 +626,19 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                 }
 
                 if (item.type === 'note') {
-                  const xs = item.actors.map((a) => participantX.get(a) ?? PAD_X);
-                  const minX = Math.min(...xs);
-                  const maxX = Math.max(...xs);
-                  let noteLeft = minX - 72;
-                  let noteW = 144;
-                  if (item.placement === 'right of') {
-                    noteLeft = maxX + 12;
-                    noteW = 152;
-                  } else if (item.placement === 'left of') {
-                    noteLeft = Math.max(44, minX - 164);
-                    noteW = 152;
-                  } else {
-                    noteLeft = minX - 68;
-                    noteW = Math.max(136, maxX - minX + 136);
-                  }
+                  const { left: noteLeft, width: noteW } = noteBox(item, participantX);
                   const isMatch = q.length > 0 && item.text.toLowerCase().includes(q);
 
                   return (
                     <div
                       key={item.uid}
-                      style={{ top: rowTop, height: ROW_H }}
+                      style={{ top: rowTop, height: rowH }}
                       onClick={() => setSelection({ nodeId: item.uid })}
                       onDoubleClick={() => setEditingNodeId(item.uid)}
                       className="group absolute left-0 right-0 flex items-center"
                     >
                       <div
+                        data-search-id={item.uid}
                         style={{ left: noteLeft, width: noteW }}
                         className={[
                           'absolute z-10 cursor-pointer rounded-lg border border-amber-400/70 bg-amber-50 px-2.5 py-1.5 text-center text-xs font-medium text-amber-950 shadow-xs transition dark:border-amber-500/50 dark:bg-amber-950/60 dark:text-amber-100',
@@ -577,7 +666,9 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                             className="w-full bg-transparent text-center text-xs outline-none"
                           />
                         ) : (
-                          <span className="block truncate">{item.text}</span>
+                          <span className={['block', fullText ? wrapCls : 'truncate'].join(' ')}>
+                            {item.text}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -588,7 +679,7 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                 return (
                   <div
                     key={item.uid}
-                    style={{ top: rowTop, height: ROW_H }}
+                    style={{ top: rowTop, height: rowH }}
                     className="absolute left-12 right-12 flex items-center justify-center"
                   >
                     <div className="rounded-md border border-dashed border-[var(--mm-border)] bg-[var(--mm-surface-muted)]/75 px-3 py-1 font-mono text-[11px] text-[var(--mm-text-muted)]">
@@ -600,7 +691,7 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
 
               {/* Quick "+ Add Message" button at bottom of sequence body */}
               <div
-                style={{ top: ast.items.length * ROW_H + 4 }}
+                style={{ top: rowLayout.totalHeight + 4 }}
                 className="absolute left-0 right-0 flex justify-center"
               >
                 <button
@@ -633,15 +724,18 @@ export const SequenceCanvas: React.FC<SequenceCanvasProps> = ({
                   onClick={() => setSelection({ nodeId: p.uid })}
                   style={{
                     left: cx - 72,
-                    top: HEADER_H + bodyHeight + 8,
+                    top: headerH + bodyHeight + 8,
                     width: 144,
                     backgroundColor: palette.fill,
                     borderColor: palette.stroke,
                     color: palette.text,
                   }}
-                  className="absolute z-10 flex h-10 cursor-pointer items-center justify-center rounded-xl border px-2.5 text-center text-xs font-semibold opacity-90 shadow-xs"
+                  className={[
+                    'absolute z-10 flex cursor-pointer items-center justify-center rounded-xl border px-2.5 text-center text-xs font-semibold opacity-90 shadow-xs',
+                    fullText ? 'min-h-10 py-1.5' : 'h-10',
+                  ].join(' ')}
                 >
-                  <span className="truncate">{displayName}</span>
+                  <span className={fullText ? `w-full ${wrapCls}` : 'truncate'}>{displayName}</span>
                 </div>
               );
             })}

@@ -201,6 +201,14 @@ function buildAppMenu(): void {
         { role: 'copy' },
         { role: 'paste' },
         { role: 'selectAll' },
+        { type: 'separator' },
+        {
+          label: 'Find...',
+          accelerator: 'CmdOrCtrl+F',
+          // Shown in the menu only: the renderer handles the key so the code pane keeps its own search
+          registerAccelerator: false,
+          click: () => sendMenuAction('open-find'),
+        },
       ],
     },
     {
@@ -220,6 +228,10 @@ function buildAppMenu(): void {
           label: 'Fit Canvas to View',
           accelerator: 'CmdOrCtrl+0',
           click: () => sendMenuAction('fit-view'),
+        },
+        {
+          label: 'Toggle Full Node Text',
+          click: () => sendMenuAction('toggle-full-text'),
         },
         { type: 'separator' },
         { role: 'reload' },
