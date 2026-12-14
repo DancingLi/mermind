@@ -139,36 +139,36 @@ flowchart TD
     code: {
       zh: `%% @network
 graph TD
-  A((核心概念))
-  B((概念 B))
-  C((概念 C))
-  D((概念 D))
+  A([核心概念])
+  B([概念 B])
+  C([概念 C])
+  D([概念 D])
   A --- B
   A --- C
   B ---|关系说明| C
   B --- D
   C --- D
   %% @size A:lg
-  %% @pos A:225,80
-  %% @pos B:90,250
-  %% @pos C:390,250
-  %% @pos D:240,400`,
+  %% @pos A:214,101
+  %% @pos B:79,263
+  %% @pos C:379,263
+  %% @pos D:229,413`,
       en: `%% @network
 graph TD
-  A((Core Idea))
-  B((Concept B))
-  C((Concept C))
-  D((Concept D))
+  A([Core Idea])
+  B([Concept B])
+  C([Concept C])
+  D([Concept D])
   A --- B
   A --- C
   B ---|Relation| C
   B --- D
   C --- D
   %% @size A:lg
-  %% @pos A:225,80
-  %% @pos B:90,250
-  %% @pos C:390,250
-  %% @pos D:240,400`,
+  %% @pos A:214,101
+  %% @pos B:79,263
+  %% @pos C:379,263
+  %% @pos D:229,413`,
     },
   },
   {

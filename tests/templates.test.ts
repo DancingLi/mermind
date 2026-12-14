@@ -25,6 +25,13 @@ describe('DIAGRAM_TEMPLATES', () => {
     expect(getTemplateById('network-blank').kind).toBe('network');
   });
 
+  it('starts the blank network graph with oval nodes, matching newly created ones', () => {
+    for (const lang of ['zh', 'en'] as const) {
+      const ast = parseNetwork(getTemplateById('network-blank').code[lang]).ast!;
+      expect(ast.nodes.map((n) => n.shape)).toEqual(['oval', 'oval', 'oval', 'oval']);
+    }
+  });
+
   it('every template detects and parses cleanly in both zh and en', () => {
     for (const tpl of DIAGRAM_TEMPLATES) {
       for (const lang of ['zh', 'en'] as const) {
