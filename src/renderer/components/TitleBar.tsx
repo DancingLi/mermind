@@ -61,7 +61,9 @@ export const TitleBar: React.FC = () => {
           <span className="text-xs font-bold tracking-tight text-[var(--mm-text)]">Mermind</span>
         </div>
 
-        <div className="flex min-w-0 items-center gap-1 overflow-x-auto py-1">
+        {/* no-drag: the strip's own scrollbar sits in the window-drag header, where Electron would
+            turn grabbing it into a window move */}
+        <div className="app-no-drag flex min-w-0 items-center gap-1 overflow-x-auto py-1">
           {tabs.map((t) => {
             const active = t.id === activeTabId;
             const dirty = t.code !== t.savedCode;
