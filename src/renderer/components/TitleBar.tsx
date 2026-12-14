@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   ArrowDownToLine,
   ArrowLeftRight,
@@ -18,6 +18,7 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import { fmt, getDict } from '../i18n';
 import { getTemplateById } from '@shared/mermaid/templates';
+import { revealScrollDelta, wheelToHorizontalDelta } from '../utils/tabStrip';
 
 export const TitleBar: React.FC = () => {
   const tabs = useAppStore((s) => s.tabs);
@@ -28,6 +29,8 @@ export const TitleBar: React.FC = () => {
   const closeTab = useAppStore((s) => s.closeTab);
   const addNewTab = useAppStore((s) => s.addNewTab);
   const setUpdateModalOpen = useAppStore((s) => s.setUpdateModalOpen);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const dict = getDict(lang);
   const platform = window.mermindAPI?.platform ?? 'web';
@@ -44,6 +47,15 @@ export const TitleBar: React.FC = () => {
     const blank = getTemplateById('mindmap-blank');
     addNewTab({ title: dict.tabs.untitledMindmap, code: blank.code[lang] });
   };
+
+  // Keep the active tab visible when switching tabs, opening a new one, or closing others
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = tabRefs.current[activeTabId];
+    if (!strip || !tab) return;
+    const delta = revealScrollDelta(strip.getBoundingClientRect(), tab.getBoundingClientRect());
+    if (delta !== 0) strip.scrollLeft += delta;
+  }, [activeTabId, tabs.length]);
 
   return (
     <header
@@ -63,7 +75,14 @@ export const TitleBar: React.FC = () => {
 
         {/* no-drag: the strip's own scrollbar sits in the window-drag header, where Electron would
             turn grabbing it into a window move */}
-        <div className="app-no-drag flex min-w-0 items-center gap-1 overflow-x-auto py-1">
+        <div
+          ref={stripRef}
+          onWheel={(e) => {
+            const delta = wheelToHorizontalDelta(e);
+            if (delta !== 0) e.currentTarget.scrollLeft += delta;
+          }}
+          className="app-no-drag flex min-w-0 items-center gap-1 overflow-x-auto py-1"
+        >
           {tabs.map((t) => {
             const active = t.id === activeTabId;
             const dirty = t.code !== t.savedCode;
@@ -84,6 +103,9 @@ export const TitleBar: React.FC = () => {
             return (
               <div
                 key={t.id}
+                ref={(node) => {
+                  tabRefs.current[t.id] = node;
+                }}
                 onClick={() => setActiveTab(t.id)}
                 className={[
                   'app-no-drag group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs transition',
