@@ -106,7 +106,7 @@ const FlowchartNodeCard: React.FC<NodeProps<Node<FlowchartRFNodeData>>> = ({
   data,
   selected,
 }) => {
-  const { node, theme, isSearchMatch, isPinned } = data;
+  const { node, theme, isSearchMatch, isPinned, fullText, textBoxW } = data;
   const activeTab = useAppStore((s) => s.tabs.find((t) => t.id === s.activeTabId));
   const updateActiveCode = useAppStore((s) => s.updateActiveCode);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
@@ -155,6 +155,7 @@ const FlowchartNodeCard: React.FC<NodeProps<Node<FlowchartRFNodeData>>> = ({
 
   return (
     <div
+      title={!fullText && !isEditing ? splitLabelLines(node.label).join('\n') : undefined}
       onDoubleClick={(e) => {
         e.stopPropagation();
         setEditingNodeId(id);
@@ -189,7 +190,7 @@ const FlowchartNodeCard: React.FC<NodeProps<Node<FlowchartRFNodeData>>> = ({
               strokeLinejoin="round"
             />
           </svg>
-          <div style={{ color: textColor }} className="relative z-10 w-full">
+          <div style={{ color: textColor }} className="relative z-10 flex w-full justify-center">
             {isEditing ? (
               <input
                 ref={inputRef}
@@ -212,7 +213,13 @@ const FlowchartNodeCard: React.FC<NodeProps<Node<FlowchartRFNodeData>>> = ({
                 className="nodrag nopan w-full bg-transparent text-center text-[13px] font-medium outline-none"
               />
             ) : (
-              <span className="block w-full break-words [overflow-wrap:anywhere] text-[12.5px] font-medium leading-snug">
+              <span
+                style={textBoxW ? { maxWidth: textBoxW } : undefined}
+                className={[
+                  'w-full min-w-0 break-words [overflow-wrap:anywhere] text-[12.5px] font-medium leading-snug',
+                  fullText ? 'block whitespace-normal' : 'line-clamp-2',
+                ].join(' ')}
+              >
                 {renderMultilineLabel(node.label)}
               </span>
             )}
@@ -254,7 +261,13 @@ const FlowchartNodeCard: React.FC<NodeProps<Node<FlowchartRFNodeData>>> = ({
               className="nodrag nopan w-full bg-transparent text-center text-[13px] font-medium outline-none"
             />
           ) : (
-            <span className="block w-full break-words [overflow-wrap:anywhere] text-[13px] font-medium leading-snug">
+            <span
+              style={textBoxW ? { maxWidth: textBoxW } : undefined}
+              className={[
+                'w-full min-w-0 break-words [overflow-wrap:anywhere] text-[13px] font-medium leading-snug',
+                fullText ? 'block whitespace-normal' : 'line-clamp-2',
+              ].join(' ')}
+            >
               {renderMultilineLabel(node.label)}
             </span>
           )}
@@ -407,6 +420,7 @@ const FlowchartCanvasInner: React.FC<FlowchartCanvasProps> = ({
   const setSelection = useAppStore((s) => s.setSelection);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
   const lang = useAppStore((s) => s.lang);
+  const fullText = useAppStore((s) => s.fullTextLabels);
 
   const [draggingPos, setDraggingPos] = useState<{ id: string; x: number; y: number } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -417,8 +431,8 @@ const FlowchartCanvasInner: React.FC<FlowchartCanvasProps> = ({
   } | null>(null);
 
   const layouted = useMemo(
-    () => layoutFlowchart(ast, theme, searchQuery),
-    [ast, theme, searchQuery],
+    () => layoutFlowchart(ast, theme, searchQuery, fullText),
+    [ast, theme, searchQuery, fullText],
   );
 
   useCenterOnSearchFocus(layouted.nodes);

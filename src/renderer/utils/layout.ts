@@ -12,14 +12,57 @@ import type {
 import type { DiagramTheme } from '../themes/themes';
 
 /**
- * Estimate rendered text width accurately for both Latin and CJK wide characters.
+ * Estimate rendered text width accurately for Latin, uppercase, and CJK wide characters.
  */
 export function estimateTextWidth(text: string, fontSize = 13): number {
   let units = 0;
   for (const ch of text) {
-    units += /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch) ? 1.05 : 0.6;
+    if (/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch)) {
+      units += 1.05;
+    } else if (/[A-Z]/.test(ch)) {
+      units += 0.72;
+    } else {
+      units += 0.6;
+    }
   }
   return Math.ceil(units * fontSize);
+}
+
+/**
+ * Estimate how many visual lines `text` takes inside `boxW`, matching CSS
+ * `break-words [overflow-wrap:anywhere]` (wrap at spaces when possible, break long tokens).
+ */
+export function estimateWrappedLineCount(text: string, fontSize: number, boxW: number): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 1;
+  const safeW = Math.max(24, boxW);
+  const spaceW = Math.ceil(0.35 * fontSize);
+  const tokens = trimmed.split(/\s+/);
+  let lines = 1;
+  let lineW = 0;
+
+  for (const tok of tokens) {
+    const tokW = estimateTextWidth(tok, fontSize);
+    const fits = lineW === 0 ? tokW <= safeW : lineW + spaceW + tokW <= safeW;
+    if (fits) {
+      lineW = lineW === 0 ? tokW : lineW + spaceW + tokW;
+      continue;
+    }
+    if (lineW > 0) {
+      lines += 1;
+      lineW = 0;
+    }
+    if (tokW <= safeW) {
+      lineW = tokW;
+    } else {
+      const effW = tokW * 1.06;
+      const chunks = Math.ceil(effW / safeW);
+      lines += chunks - 1;
+      const rem = effW % safeW;
+      lineW = rem === 0 ? safeW : rem;
+    }
+  }
+  return lines;
 }
 
 /**
@@ -41,6 +84,8 @@ export interface MindmapFlowNodeData extends Record<string, unknown> {
   theme: DiagramTheme;
   isSearchMatch: boolean;
   isDropTarget: boolean;
+  /** Show the whole label wrapped across lines instead of truncating to 1 line */
+  fullText: boolean;
 }
 
 function countDescendants(node: MindmapNode): number {
@@ -51,19 +96,32 @@ function countDescendants(node: MindmapNode): number {
   return n;
 }
 
-function measureMindmapNode(node: MindmapNode, depth: number): { w: number; h: number } {
-  const fontSize = depth === 0 ? 16 : depth === 1 ? 14 : 13;
-  const textW = estimateTextWidth(node.label, fontSize);
-  const padX = depth === 0 ? 44 : 34;
+export function measureMindmapNode(
+  node: MindmapNode,
+  depth: number,
+  fullText = false,
+): { w: number; h: number } {
+  const fontSize = depth === 0 ? 15 : depth === 1 ? 13.5 : 13;
+  const padX =
+    node.shape === 'circle' || node.shape === 'hexagon'
+      ? 44
+      : node.shape === 'rounded' || node.shape === 'cloud' || node.shape === 'bang'
+        ? 38
+        : depth === 0
+          ? 44
+          : 34;
   const minW = depth === 0 ? 136 : 96;
   const maxW = 280;
+  const textW = estimateTextWidth(node.label, fontSize);
   const w = Math.min(maxW, Math.max(minW, textW + padX));
-  const lines = Math.max(1, Math.ceil(textW / Math.max(80, maxW - padX)));
-  let h = depth === 0 ? 48 : 38;
-  if (lines > 1) h += (lines - 1) * 18;
-  if (node.shape === 'circle' || node.shape === 'bang') {
-    h = Math.max(h, Math.min(96, Math.round(w * 0.56)));
-  }
+  const baseH = depth === 0 ? 48 : 38;
+  if (!fullText) return { w, h: baseH };
+
+  const innerW = Math.max(60, w - padX);
+  const lines = estimateWrappedLineCount(node.label, fontSize, innerW);
+  const lineH = Math.ceil(fontSize * 1.375);
+  const padY = depth === 0 || node.shape === 'circle' ? 24 : node.shape === 'default' ? 16 : 20;
+  const h = Math.max(baseH, lines * lineH + padY);
   return { w, h };
 }
 
@@ -77,6 +135,7 @@ export function layoutMindmap(
   theme: DiagramTheme,
   searchQuery: string,
   dropTargetUid?: string,
+  fullText = false,
 ): { nodes: Node<MindmapFlowNodeData>[]; edges: Edge[] } {
   const rfNodes: Node<MindmapFlowNodeData>[] = [];
   const rfEdges: Edge[] = [];
@@ -91,7 +150,7 @@ export function layoutMindmap(
   const subtreeSpanCache = new Map<string, number>();
 
   const computeVerticalSpan = (node: MindmapNode, depth: number): number => {
-    const { h } = measureMindmapNode(node, depth);
+    const { h } = measureMindmapNode(node, depth, fullText);
     if (!isVisibleChildren(node)) {
       subtreeSpanCache.set(node.uid, h);
       return h;
@@ -107,7 +166,7 @@ export function layoutMindmap(
   };
 
   const computeHorizontalSpan = (node: MindmapNode, depth: number): number => {
-    const { w } = measureMindmapNode(node, depth);
+    const { w } = measureMindmapNode(node, depth, fullText);
     if (!isVisibleChildren(node)) {
       subtreeSpanCache.set(node.uid, w);
       return w;
@@ -154,6 +213,7 @@ export function layoutMindmap(
         theme,
         isSearchMatch,
         isDropTarget: dropTargetUid === node.uid,
+        fullText,
       },
     });
 
@@ -193,7 +253,7 @@ export function layoutMindmap(
       depth: number,
       branchIndex: number,
     ) => {
-      const { w, h } = measureMindmapNode(node, depth);
+      const { w, h } = measureMindmapNode(node, depth, fullText);
       addNodeAndEdge(node, parentUid, centerX - w / 2, topY, w, h, depth, branchIndex, 'down');
       if (!isVisibleChildren(node)) return;
 
@@ -214,7 +274,7 @@ export function layoutMindmap(
 
   // Horizontal layout: 'right' or 'balanced'
   computeVerticalSpan(ast.root, 0);
-  const rootDim = measureMindmapNode(ast.root, 0);
+  const rootDim = measureMindmapNode(ast.root, 0, fullText);
 
   const placeHorizontalBranch = (
     node: MindmapNode,
@@ -225,7 +285,7 @@ export function layoutMindmap(
     branchIndex: number,
     dir: 'right' | 'left',
   ) => {
-    const { w, h } = measureMindmapNode(node, depth);
+    const { w, h } = measureMindmapNode(node, depth, fullText);
     const x = dir === 'right' ? anchorX : anchorX - w;
     const y = centerY - h / 2;
     addNodeAndEdge(node, parentUid, x, y, w, h, depth, branchIndex, dir);
@@ -305,6 +365,10 @@ export interface FlowchartRFNodeData extends Record<string, unknown> {
   theme: DiagramTheme;
   isSearchMatch: boolean;
   isPinned: boolean;
+  /** Show the whole label instead of clamping it to two lines */
+  fullText: boolean;
+  /** Inscribed text box width when full-text mode expands non-rectangular shapes */
+  textBoxW?: number;
 }
 
 export interface FlowchartPoint {
@@ -358,7 +422,11 @@ export function splitLabelLines(label: string): string[] {
   return lines.length > 0 ? lines : [''];
 }
 
-export function measureFlowchartNode(node: FlowchartNode): { w: number; h: number } {
+export function measureFlowchartNode(
+  node: FlowchartNode,
+  fullText = false,
+): { w: number; h: number; textBoxW?: number } {
+  const COMPACT_MAX_LINES = 2;
   const lines = splitLabelLines(node.label);
   const fontSize = node.shape === 'diamond' ? 12.5 : 13;
   const lineWidths = lines.map((line) => estimateTextWidth(line, fontSize));
@@ -366,31 +434,80 @@ export function measureFlowchartNode(node: FlowchartNode): { w: number; h: numbe
   const LINE_H = 19;
 
   if (node.shape === 'diamond') {
-    const totalLines = lineWidths.reduce((sum, lw) => sum + Math.max(1, Math.ceil(lw / 110)), 0);
-    const side = Math.min(210, Math.max(106, longestLineW + 52));
-    const h = Math.max(Math.round(side * 0.72), totalLines * LINE_H + 42);
-    const w = Math.max(side, Math.round(h / 0.72));
-    return { w, h };
+    const compactRawLines = lines.reduce(
+      (sum, line) => sum + estimateWrappedLineCount(line, fontSize, 110),
+      0,
+    );
+    if (!fullText || (compactRawLines <= 2 && longestLineW <= 110)) {
+      const visibleLines = Math.min(COMPACT_MAX_LINES, compactRawLines);
+      const side = Math.min(210, Math.max(106, longestLineW + 52));
+      const h = Math.min(156, Math.max(Math.round(side * 0.72), visibleLines * LINE_H + 42));
+      const w = Math.max(side, Math.round(h / 0.72));
+      const boxW = Math.round(w * 0.54);
+      return longestLineW > boxW ? { w, h, textBoxW: boxW } : { w, h };
+    }
+    const totalTextW = lineWidths.reduce((a, b) => a + b, 0);
+    const textBoxW = Math.round(
+      Math.min(220, Math.max(110, Math.sqrt(totalTextW * LINE_H * 1.4))),
+    );
+    const totalLines = lines.reduce(
+      (sum, line) => sum + estimateWrappedLineCount(line, fontSize, textBoxW),
+      0,
+    );
+    const textBoxH = totalLines * LINE_H;
+    const w = Math.max(106, Math.ceil(textBoxW * 2.15 + 24));
+    const h = Math.max(Math.round(w * 0.65), Math.ceil(textBoxH * 2.15 + 24));
+    return { w, h, textBoxW };
   }
+
   if (node.shape === 'circle') {
-    const totalLines = lineWidths.reduce((sum, lw) => sum + Math.max(1, Math.ceil(lw / 104)), 0);
-    const neededH = totalLines * LINE_H + 34;
-    const d = Math.min(168, Math.max(76, longestLineW + 36, neededH));
-    return { w: d, h: d };
+    const compactRawLines = lines.reduce(
+      (sum, line) => sum + estimateWrappedLineCount(line, fontSize, 104),
+      0,
+    );
+    if (!fullText || (compactRawLines <= 2 && longestLineW + 36 <= 168)) {
+      const visibleLines = Math.min(COMPACT_MAX_LINES, compactRawLines);
+      const neededH = visibleLines * LINE_H + 34;
+      const d = Math.min(168, Math.max(76, longestLineW + 36, neededH));
+      return { w: d, h: d };
+    }
+    const totalTextW = lineWidths.reduce((a, b) => a + b, 0);
+    const textBoxW = Math.round(
+      Math.min(240, Math.max(96, Math.sqrt(totalTextW * LINE_H * 1.15))),
+    );
+    const totalLines = lines.reduce(
+      (sum, line) => sum + estimateWrappedLineCount(line, fontSize, textBoxW),
+      0,
+    );
+    const textBoxH = totalLines * LINE_H;
+    const d = Math.max(76, Math.ceil(Math.hypot(textBoxW, textBoxH)) + 24);
+    return { w: d, h: d, textBoxW };
   }
 
   const padX =
-    node.shape === 'stadium' || node.shape === 'hexagon' || node.shape === 'parallelogram'
-      ? 52
-      : 40;
+    node.shape === 'hexagon' || node.shape === 'parallelogram'
+      ? 56
+      : node.shape === 'stadium'
+        ? 52
+        : 40;
   const maxW = 280;
   const w = Math.min(maxW, Math.max(120, longestLineW + padX));
   const innerW = Math.max(80, w - padX);
-  const totalLines = lineWidths.reduce((sum, lw) => sum + Math.max(1, Math.ceil(lw / innerW)), 0);
+  const rawTotalLines = lines.reduce(
+    (sum, line) => sum + estimateWrappedLineCount(line, fontSize, innerW),
+    0,
+  );
+  const isSlanted = node.shape === 'hexagon' || node.shape === 'parallelogram';
+  const textBoxW = fullText && rawTotalLines > 2 && isSlanted ? Math.max(80, w - 64) : undefined;
+  const effectiveLines = textBoxW
+    ? lines.reduce((sum, line) => sum + estimateWrappedLineCount(line, fontSize, textBoxW), 0)
+    : fullText
+      ? rawTotalLines
+      : Math.min(COMPACT_MAX_LINES, rawTotalLines);
   const basePadY = node.shape === 'cylinder' ? 32 : 24;
   const minH = node.shape === 'cylinder' ? 58 : 46;
-  const h = Math.max(minH, totalLines * LINE_H + basePadY);
-  return { w, h };
+  const h = Math.max(minH, effectiveLines * LINE_H + basePadY);
+  return textBoxW ? { w, h, textBoxW } : { w, h };
 }
 
 function measureFlowchartEdgeLabel(label?: string): { width: number; height: number } {
@@ -539,6 +656,7 @@ export function layoutFlowchart(
   ast: FlowchartAST,
   theme: DiagramTheme,
   searchQuery: string,
+  fullText = false,
 ): { nodes: Node[]; edges: Edge[] } {
   const g = new dagre.graphlib.Graph({ compound: false, multigraph: true });
   const rankdir = ast.direction === 'TD' ? 'TB' : ast.direction;
@@ -553,10 +671,10 @@ export function layoutFlowchart(
   });
   g.setDefaultEdgeLabel(() => ({}));
 
-  const dims = new Map<string, { w: number; h: number }>();
+  const dims = new Map<string, { w: number; h: number; textBoxW?: number }>();
   const nodeById = new Map<string, FlowchartNode>();
   for (const node of ast.nodes) {
-    const d = measureFlowchartNode(node);
+    const d = measureFlowchartNode(node, fullText);
     dims.set(node.id, d);
     nodeById.set(node.id, node);
     g.setNode(node.id, { width: d.w, height: d.h });
@@ -606,6 +724,8 @@ export function layoutFlowchart(
         theme,
         isSearchMatch: Boolean(q && node.label.toLowerCase().includes(q)),
         isPinned: Boolean(node.manualPosition),
+        fullText,
+        textBoxW: d.textBoxW,
       },
     };
   });

@@ -17,6 +17,12 @@ import {
   updateMindmapNodeShape,
   updateMindmapNodeStyle,
 } from '@shared/mermaid/mindmapOps';
+import {
+  layoutMindmap,
+  measureMindmapNode,
+  type MindmapFlowNodeData,
+} from '../src/renderer/utils/layout';
+import { DIAGRAM_THEMES } from '../src/renderer/themes/themes';
 
 describe('Mermaid diagram detection', () => {
   it('detects mindmap, flowchart, graph, and other diagrams with leading directives', () => {
@@ -239,5 +245,73 @@ describe('Mindmap parser, serializer & AST ops', () => {
   it('reports helpful error on invalid mindmap header or empty body', () => {
     expect(parseMindmap('flowchart TD\n  A --> B').ok).toBe(false);
     expect(parseMindmap('mindmap\n').ok).toBe(false);
+  });
+});
+
+describe('Mindmap node sizing & full-text layout', () => {
+  const theme = DIAGRAM_THEMES['clean-light'];
+
+  it('keeps short labels compact in both compact and full-text modes', () => {
+    const shortNode = {
+      uid: 'mm_2',
+      label: '分支主题 1',
+      shape: 'default' as const,
+      classes: [],
+      children: [],
+    };
+    const compact = measureMindmapNode(shortNode, 1, false);
+    const full = measureMindmapNode(shortNode, 1, true);
+    expect(compact.h).toBe(38);
+    expect(compact.w).toBeLessThanOrEqual(280);
+    expect(full).toEqual(compact);
+  });
+
+  it('expands height in full-text mode for long unbroken strings and keeps compact mode single-line', () => {
+    const longNode = {
+      uid: 'mm_2',
+      label: "1. Pause 'PRECOG_ARIBA_OPERATIONAL_PROCUREMENT'",
+      shape: 'default' as const,
+      classes: [],
+      children: [],
+    };
+    const compact = measureMindmapNode(longNode, 1, false);
+    const full = measureMindmapNode(longNode, 1, true);
+    expect(compact.w).toBe(280);
+    expect(compact.h).toBe(38);
+    expect(full.w).toBe(280);
+    expect(full.h).toBeGreaterThanOrEqual(70);
+  });
+
+  it('pushes sibling branches apart in full-text mode and propagates fullText across layout modes', () => {
+    const code = `mindmap
+  root((中心主题))
+    1. Pause 'PRECOG_ARIBA_OPERATIONAL_PROCUREMENT'
+      子主题 1.1
+    分支主题 2`;
+    const ast = parseMindmap(code).ast!;
+
+    const compactLayout = layoutMindmap(ast, 'right', new Set(), theme, '', undefined, false);
+    const compactBranch1 = compactLayout.nodes[1];
+    expect((compactBranch1.data as MindmapFlowNodeData).fullText).toBe(false);
+    expect(compactBranch1.height).toBe(38);
+
+    const fullLayout = layoutMindmap(ast, 'right', new Set(), theme, '', undefined, true);
+    const fullBranch1 = fullLayout.nodes.find((n) => n.data.node.label.includes('PRECOG_ARIBA'))!;
+    const fullBranch2 = fullLayout.nodes.find((n) => n.data.node.label === '分支主题 2')!;
+    expect((fullBranch1.data as MindmapFlowNodeData).fullText).toBe(true);
+    expect(fullBranch1.height!).toBeGreaterThan(38);
+    expect(fullBranch2.position.y).toBeGreaterThanOrEqual(
+      fullBranch1.position.y + fullBranch1.height! + 18,
+    );
+
+    const balancedLayout = layoutMindmap(ast, 'balanced', new Set(), theme, '', undefined, true);
+    expect(balancedLayout.nodes.every((n) => (n.data as MindmapFlowNodeData).fullText === true)).toBe(
+      true,
+    );
+
+    const downLayout = layoutMindmap(ast, 'down', new Set(), theme, '', undefined, true);
+    expect(downLayout.nodes.every((n) => (n.data as MindmapFlowNodeData).fullText === true)).toBe(
+      true,
+    );
   });
 });

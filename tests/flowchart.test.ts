@@ -22,6 +22,7 @@ import {
   shouldAutoFitFlowchart,
   splitLabelLines,
   type FlowchartRFEdgeData,
+  type FlowchartRFNodeData,
 } from '../src/renderer/utils/layout';
 import { DIAGRAM_THEMES } from '../src/renderer/themes/themes';
 
@@ -275,5 +276,81 @@ describe('Flowchart parser, serializer & AST ops', () => {
         nodeIds: new Set(['Start', 'Step1', 'A', 'B', 'C']),
       }),
     ).toBe(true);
+  });
+
+  it('supports compact (2-line) vs full-text sizing across rect, circle, and diamond shapes', () => {
+    const theme = DIAGRAM_THEMES['clean-light'];
+
+    for (const shape of ['rect', 'circle', 'diamond'] as const) {
+      const shortNode = { id: 'S', label: '开始', shape, classes: [], explicitlyDeclared: true };
+      expect(measureFlowchartNode(shortNode, true)).toEqual(measureFlowchartNode(shortNode, false));
+    }
+
+    const fourLineRect = {
+      id: 'R1',
+      label: 'Line 1<br/>Line 2<br/>Line 3<br/>Line 4',
+      shape: 'rect' as const,
+      classes: [],
+      explicitlyDeclared: true,
+    };
+    const compactFourLine = measureFlowchartNode(fourLineRect, false);
+    const fullFourLine = measureFlowchartNode(fourLineRect, true);
+    expect(compactFourLine.h).toBe(62);
+    expect(fullFourLine.h).toBeGreaterThan(compactFourLine.h);
+
+    const longUnbrokenRect = {
+      id: 'R2',
+      label: "1. Pause 'PRECOG_ARIBA_OPERATIONAL_PROCUREMENT' extra notes for wrapping test",
+      shape: 'rect' as const,
+      classes: [],
+      explicitlyDeclared: true,
+    };
+    const compactUnbroken = measureFlowchartNode(longUnbrokenRect, false);
+    const fullUnbroken = measureFlowchartNode(longUnbrokenRect, true);
+    expect(compactUnbroken.h).toBe(62);
+    expect(fullUnbroken.h).toBeGreaterThan(compactUnbroken.h);
+
+    const longCircle = {
+      id: 'C1',
+      label: '这是一段很长的圆形节点说明文字用于测试完整显示模式下是否可以突破一百六十八像素限制并完整展示全部内容',
+      shape: 'circle' as const,
+      classes: [],
+      explicitlyDeclared: true,
+    };
+    const compactCircle = measureFlowchartNode(longCircle, false);
+    const fullCircle = measureFlowchartNode(longCircle, true);
+    expect(compactCircle.w).toBe(compactCircle.h);
+    expect(compactCircle.w).toBeLessThanOrEqual(168);
+    expect(fullCircle.w).toBe(fullCircle.h);
+    expect(fullCircle.w).toBeGreaterThan(168);
+    expect(fullCircle.textBoxW).toBeGreaterThan(0);
+
+    const longDiamond = {
+      id: 'D1',
+      label: '这是一个包含很多判定条件的超长菱形节点文字，用来验证完整显示模式下菱形框会按内接矩形等比放大',
+      shape: 'diamond' as const,
+      classes: [],
+      explicitlyDeclared: true,
+    };
+    const compactDiamond = measureFlowchartNode(longDiamond, false);
+    const fullDiamond = measureFlowchartNode(longDiamond, true);
+    expect(compactDiamond.h).toBeLessThanOrEqual(156);
+    expect(fullDiamond.h).toBeGreaterThan(compactDiamond.h);
+    expect(fullDiamond.w).toBeGreaterThan(compactDiamond.w);
+    expect(fullDiamond.textBoxW).toBeGreaterThan(0);
+
+    const ast = parseFlowchart(
+      `flowchart TD\n  A["1. Pause 'PRECOG_ARIBA_OPERATIONAL_PROCUREMENT' extra notes for wrapping test"] --> B[Next Step]`,
+    ).ast!;
+    const compactLayout = layoutFlowchart(ast, theme, '', false);
+    const fullLayout = layoutFlowchart(ast, theme, '', true);
+    const compactA = compactLayout.nodes.find((n) => n.id === 'A')!;
+    const fullA = fullLayout.nodes.find((n) => n.id === 'A')!;
+    const compactB = compactLayout.nodes.find((n) => n.id === 'B')!;
+    const fullB = fullLayout.nodes.find((n) => n.id === 'B')!;
+    expect((compactA.data as FlowchartRFNodeData).fullText).toBe(false);
+    expect((fullA.data as FlowchartRFNodeData).fullText).toBe(true);
+    expect(fullB.position.y).toBeGreaterThan(compactB.position.y);
+    expect(fullB.position.y).toBeGreaterThanOrEqual(fullA.position.y + fullA.height!);
   });
 });

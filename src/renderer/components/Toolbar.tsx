@@ -117,8 +117,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const isOrgChart = tab.detection.kind === 'orgchart';
   const isNetwork = tab.detection.kind === 'network';
   const isOther = tab.detection.kind === 'other';
-  // Mindmaps and flowcharts already wrap long labels; these canvases truncate them unless asked not to
-  const supportsFullText = isNetwork || isOrgChart || isSequence || isGantt;
+  const supportsFullText = !isOther;
 
   const pinnedCount =
     isFlowchart && tab.flowchartAst

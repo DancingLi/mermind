@@ -68,7 +68,7 @@ const MindmapNodeCard: React.FC<NodeProps<Node<MindmapFlowNodeData>>> = ({
   data,
   selected,
 }) => {
-  const { node, depth, branchIndex, side, collapsed, hiddenChildCount, theme, isSearchMatch, isDropTarget } =
+  const { node, depth, branchIndex, side, collapsed, hiddenChildCount, theme, isSearchMatch, isDropTarget, fullText } =
     data;
 
   const activeTab = useAppStore((s) => s.tabs.find((t) => t.id === s.activeTabId));
@@ -126,6 +126,7 @@ const MindmapNodeCard: React.FC<NodeProps<Node<MindmapFlowNodeData>>> = ({
 
   return (
     <div
+      title={!fullText && !isEditing ? node.label : undefined}
       onDoubleClick={(e) => {
         e.stopPropagation();
         setEditingNodeId(id);
@@ -140,7 +141,7 @@ const MindmapNodeCard: React.FC<NodeProps<Node<MindmapFlowNodeData>>> = ({
             : undefined,
       }}
       className={[
-        'group relative flex min-h-[36px] min-w-[84px] max-w-[280px] items-center justify-center border-[1.75px] shadow-sm transition-shadow duration-150',
+        'group relative flex min-h-full w-full min-w-[84px] max-w-[280px] items-center justify-center border-[1.75px] shadow-sm transition-shadow duration-150',
         getShapeClasses(node.shape, isRoot),
         selected ? 'ring-2 ring-sky-500 ring-offset-2 ring-offset-transparent shadow-md' : 'hover:shadow-md',
         isSearchMatch ? 'ring-2 ring-amber-400 ring-offset-2' : '',
@@ -179,7 +180,10 @@ const MindmapNodeCard: React.FC<NodeProps<Node<MindmapFlowNodeData>>> = ({
       ) : (
         <span
           className={[
-            'break-words text-center leading-snug',
+            'block w-full min-w-0 text-center leading-snug',
+            fullText
+              ? 'whitespace-normal break-words [overflow-wrap:anywhere]'
+              : 'truncate',
             isRoot ? 'text-[15px] font-semibold tracking-tight' : depth === 1 ? 'text-[13.5px] font-semibold' : 'text-[13px] font-medium',
           ].join(' ')}
         >
@@ -249,6 +253,7 @@ const MindmapCanvasInner: React.FC<MindmapCanvasProps> = ({
   const setSelection = useAppStore((s) => s.setSelection);
   const setEditingNodeId = useAppStore((s) => s.setEditingNodeId);
   const lang = useAppStore((s) => s.lang);
+  const fullText = useAppStore((s) => s.fullTextLabels);
 
   const [dropTargetUid, setDropTargetUid] = useState<string | undefined>(undefined);
   const [draggingNodePos, setDraggingNodePos] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -258,8 +263,8 @@ const MindmapCanvasInner: React.FC<MindmapCanvasProps> = ({
   const collapsedSet = useMemo(() => new Set(collapsedUids), [collapsedUids]);
 
   const layouted = useMemo(
-    () => layoutMindmap(ast, layoutMode, collapsedSet, theme, searchQuery, dropTargetUid),
-    [ast, layoutMode, collapsedSet, theme, searchQuery, dropTargetUid],
+    () => layoutMindmap(ast, layoutMode, collapsedSet, theme, searchQuery, dropTargetUid, fullText),
+    [ast, layoutMode, collapsedSet, theme, searchQuery, dropTargetUid, fullText],
   );
 
   useCenterOnSearchFocus(layouted.nodes);
