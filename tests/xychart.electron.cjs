@@ -27,9 +27,12 @@ async function measureChart() {
   const svg = document.querySelector(selector);
   const { width, height } = svg.getBoundingClientRect();
   const pane = svg.closest('section').getBoundingClientRect();
+  const padding = getComputedStyle(svg.closest('[data-mermind-export]'));
+  const availableWidth = pane.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+  const availableHeight = pane.height - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom);
   const bars = [...svg.querySelectorAll('.plot rect')];
   return {
-    width, height, paneWidth: pane.width, paneHeight: pane.height,
+    width, height, availableWidth, availableHeight,
     background: getComputedStyle(svg.querySelector('.background')).fill,
     fill: bars.length ? getComputedStyle(bars[0]).fill : null,
     heights: bars.map(bar => bar.getBoundingClientRect().height),
@@ -38,19 +41,24 @@ async function measureChart() {
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
-    show: false, width: 1280, height: 900, useContentSize: true,
+    show: false, width: 1024, height: 768, useContentSize: true,
     webPreferences: { partition: 'xy-test', offscreen: true, backgroundThrottling: false },
   });
   const run = (js) => win.webContents.executeJavaScript(js);
   await win.loadFile(page);
-  async function preview(diagramTheme, code) {
+  async function preview(diagramTheme, code, codePaneVisible = true) {
     const tabs = [{ id: 'xy', title: 'XY', code, savedCode: code }];
-    const seed = { 'mermind:drafts:v1': tabs, 'mermind:prefs:v1': { diagramTheme } };
+    const seed = { 'mermind:drafts:v1': tabs, 'mermind:prefs:v1': { diagramTheme, codePaneVisible } };
     await run(`for (const [key, value] of Object.entries(${JSON.stringify(seed)})) {
       localStorage.setItem(key, JSON.stringify(value));
     }`);
     await win.loadFile(page);
-    return run(`(${measureChart})()`);
+    const result = await run(`(${measureChart})()`);
+    // Windows can clamp even an offscreen window to the runner's display size.
+    const expectedWidth = Math.min(700, result.availableWidth);
+    assert.ok(Math.abs(result.width - expectedWidth) < 1, `Expected ${expectedWidth}px, got ${result.width}px`);
+    assert.ok(result.height > 0 && result.height <= result.availableHeight + 1, 'Chart exceeds pane height');
+    return result;
   }
 
   for (const theme of ['clean-light', 'ocean-blue', 'warm-paper', 'modern-dark']) {
@@ -62,9 +70,10 @@ app.whenReady().then(async () => {
     const [lo, hi] = [result.fill, result.background].map(luminance).sort((a, b) => a - b);
     const contrast = (hi + 0.05) / (lo + 0.05);
     assert.ok(contrast >= 3, `${theme}: bar contrast ${contrast.toFixed(2)}:1 on ${result.background}`);
-    assert.ok(Math.abs(result.width - 700) < 1, `${theme}: chart shrank to ${result.width}px`);
   }
 
+  const wide = await preview('clean-light', chart, false);
+  assert.ok(Math.abs(wide.width - 700) < 1, `Full-width chart shrank to ${wide.width}px`);
   const custom = await preview('clean-light', `---
 config:
   themeVariables:
@@ -78,9 +87,7 @@ ${chart}`);
 
   for (const [width, height] of [[800, 720], [1280, 520]]) {
     win.setContentSize(width, height);
-    const small = await preview('clean-light', chart);
-    assert.ok(small.width > 300 && small.width < small.paneWidth, 'Chart should fit the pane width');
-    assert.ok(small.height > 0 && small.height < small.paneHeight, 'Chart should fit the pane height');
+    await preview('clean-light', chart);
   }
   console.log('XY chart preview passed: themes, contrast, sizing and document overrides');
   app.exit(0);
