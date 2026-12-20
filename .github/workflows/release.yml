@@ -59,6 +59,8 @@ jobs:
       - run: npm ci
       - name: Build Windows x64 NSIS & Portable EXE
         run: npm run dist:win
+      - name: Check XY chart contrast and sizing in Electron
+        run: npm run test:xychart
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:

@@ -1,7 +1,7 @@
 {
   "name": "mermind",
   "productName": "Mermind",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Cross-platform visual Mindmap & Flowchart studio powered by bidirectional Mermaid code.",
   "author": "DancingLi",
   "license": "MIT",
@@ -20,6 +20,7 @@
     "build": "npm run build:renderer && npm run build:electron",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:xychart": "electron tests/xychart.electron.cjs",
     "test:watch": "vitest",
     "icons": "node scripts/generate-icons.mjs",
     "pack:dir": "npm run build && electron-builder --dir",

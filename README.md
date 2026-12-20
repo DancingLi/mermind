@@ -43,6 +43,7 @@
   - 默认自动分层布局；支持手动拖拽节点微调位置（仅对手动拖动节点写入标准 `%% @pos` 注释，不影响原生渲染），点击**「一键整理」**立即恢复自动布局并清理注释。
 - **单节点自定义样式 + 多套精美主题**：内置简约浅色、极夜暗黑、商务海蓝、暖纸手账 4 套主题，并支持单节点/连线自定义填充色、边框色与文字色（自动写回标准 Mermaid `style` / `themeCSS` + `:::` 语法）。
 - **全类型 Mermaid 兼容预览**：内置**「交互画布 / Mermaid 原生预览」**一键切换，贴入 `sequenceDiagram`、`classDiagram`、`stateDiagram`、`erDiagram`、`gantt` 等任意其他 Mermaid 代码均可实时预览并高清导出。
+  - `xychart` 和 `xychart-beta` 按预览区大小显示。浅色画布默认使用对比度更高的柱线配色。图表代码中指定的主题和 `themeVariables.xyChart.plotColorPalette` 优先，原始代码保持不变。
 - **完整显示节点文字**：工具栏「完整文字」开关（偏好自动记住）。关闭时过长文字以省略号收起保持画面紧凑；打开后思维导图、流程图、关系网络图、组织架构图、时序图与甘特图中的长文字自动换行、节点随之变大，甘特图任务条放不下的名称显示在条尾。
 - **`Cmd/Ctrl + F` 关键词搜索**：画布左上角弹出搜索条，实时显示「当前 / 总数」，`Enter` / `Shift + Enter` 在匹配节点间跳转并自动选中、居中（折叠分支中的匹配会自动展开），`Esc` 关闭；光标在代码栏内时则打开源码查找替换面板。
 - **关系网络图新节点默认椭圆**：`Tab`、`Enter`、工具栏、双击画布或拖线新建的节点默认为椭圆 `([ ])`，可在节点属性面板中改为圆形、圆角或矩形。
@@ -116,7 +117,11 @@ npm run dev
 npm run typecheck
 npm test
 
-# 4. 打包生产安装包
+# 4. 在 Electron 中检查 XY 图的柱子对比度、主题覆盖和预览尺寸
+npm run build:renderer
+npm run test:xychart
+
+# 5. 打包生产安装包
 npm run dist:mac    # macOS arm64 & x64 .dmg
 npm run dist:win    # Windows x64 NSIS Setup & Portable .exe
 ```

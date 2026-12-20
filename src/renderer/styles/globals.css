@@ -49,6 +49,17 @@
   app-region: no-drag;
 }
 
+/* Resolve Mermaid's percentage width against the pane. The shrink-wrapped
+   SVG would otherwise default to 300px. Allow for the preview's p-8 padding. */
+.mermaid-preview {
+  container-type: size;
+}
+
+.mermaid-preview svg[aria-roledescription="xychart"] {
+  width: calc(100cqw - 4rem);
+  max-height: calc(100cqh - 4rem);
+}
+
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;

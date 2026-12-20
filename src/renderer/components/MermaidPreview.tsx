@@ -11,6 +11,9 @@ interface MermaidPreviewProps {
 
 let renderCounter = 0;
 
+// Keep light-theme plots distinct from white while retaining readable dark data labels.
+const lightPlotColors = '#3b82f6,#e26825,#059669,#9668ee,#dd507a,#1696b2,#bf8031,#718096,#bd6da9,#2c9a99';
+
 export const MermaidPreview: React.FC<MermaidPreviewProps> = ({ code, theme, fitViewTrigger }) => {
   const [svgHtml, setSvgHtml] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -39,6 +42,13 @@ export const MermaidPreview: React.FC<MermaidPreviewProps> = ({ code, theme, fit
           mindmap: { useMaxWidth: false },
           sequence: { useMaxWidth: false },
         });
+        if (theme.mermaidTheme === 'default' || theme.mermaidTheme === 'neutral') {
+          // Merge after initialize. Mermaid 11 otherwise replaces the entire xyChart
+          // theme, including the background of a document that requests dark mode.
+          mermaid.mermaidAPI.updateSiteConfig({
+            themeVariables: { xyChart: { plotColorPalette: lightPlotColors } },
+          });
+        }
         const { svg } = await mermaid.render(renderId, code);
         if (!cancelled) {
           setSvgHtml(svg);
@@ -64,7 +74,7 @@ export const MermaidPreview: React.FC<MermaidPreviewProps> = ({ code, theme, fit
   return (
     <div
       style={{ backgroundColor: theme.canvasBg }}
-      className="relative flex h-full w-full items-center justify-center overflow-hidden"
+      className="mermaid-preview relative flex h-full w-full items-center justify-center overflow-hidden"
       onWheel={(e) => {
         if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
           e.preventDefault();
