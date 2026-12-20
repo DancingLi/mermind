@@ -18,6 +18,7 @@ import { MermaidPreview } from './components/MermaidPreview';
 import { InspectorPanel } from './components/InspectorPanel';
 import { FindBar } from './components/FindBar';
 import { StatusBar } from './components/StatusBar';
+import { DshPanel } from './components/DshPanel';
 import { AttachmentTray } from './components/DshControls';
 import {
   attachFromPicker,
@@ -268,6 +269,8 @@ export const App: React.FC = () => {
           void window.mermindAPI?.updater.checkForUpdates(true);
           break;
         case 'send-to-dsh':
+          // Never send the entire map over a branch preview or confirmation dialog.
+          if (document.querySelector('dialog[open]')) break;
           await sendActiveTabToDsh();
           break;
         case 'attach-images':
@@ -580,6 +583,7 @@ export const App: React.FC = () => {
       <StatusBar />
 
       {/* Modals */}
+      <DshPanel />
       <ExportModal measuredNodes={measuredNodes} />
       <TemplateModal />
       <ShortcutsModal />

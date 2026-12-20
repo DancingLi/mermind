@@ -1,4 +1,4 @@
-import type { DshImage, DshSendRequest, DshSendResult, DshStatus } from './dshBridge';
+import type { DshCommand, DshResponse, DshImage, DshSendRequest, DshSendResult, DshStatus } from './dshBridge';
 
 export type DiagramKind = 'mindmap' | 'flowchart' | 'gantt' | 'sequence' | 'orgchart' | 'network' | 'other';
 
@@ -366,6 +366,7 @@ export interface MermindAPI {
   };
   dsh: {
     getStatus: () => Promise<DshStatus>;
+    command: (request: DshCommand) => Promise<DshResponse>;
     send: (request: DshSendRequest) => Promise<DshSendResult>;
     pickImages: () => Promise<{ images: DshImage[]; rejected: string[] }>;
     openOutput: (args: { outputFile: string | null; outputDir: string | null }) => Promise<boolean>;

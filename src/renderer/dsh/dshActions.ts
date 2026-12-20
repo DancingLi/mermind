@@ -4,24 +4,17 @@ import {
   MAX_DSH_IMAGE_BYTES,
   MAX_DSH_IMAGES,
   mediaTypeFromName,
-  type DshFailure,
   type DshImage,
 } from '@shared/dshBridge';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
 import { fmt, getDict } from '../i18n';
-import type { I18nDict } from '../i18n/zh';
+import { observeMaps } from './history';
+import { pollDeliveries } from './delivery';
+export { sendActiveTabToDsh } from './delivery';
 
 const POLL_FOCUSED_MS = 5000;
 const POLL_BLURRED_MS = 30_000;
 const ERROR_TOAST_MS = 5000;
-
-export function describeDshFailure(dict: I18nDict, failure: DshFailure): string {
-  return fmt(dict.dsh.errors[failure.code] ?? dict.dsh.errors.failed, { message: failure.message });
-}
-
-export function sessionLabel(dict: I18nDict, title: string | null): string {
-  return title && title.trim() !== '' ? title : dict.dsh.untitledSession;
-}
 
 export async function refreshDshStatus(): Promise<void> {
   const api = window.mermindAPI?.dsh;
@@ -38,52 +31,36 @@ export function useDshStatusPoller(): void {
   useEffect(() => {
     if (!window.mermindAPI?.dsh) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
+    const unsubscribe = observeMaps();
+    let stopped = false, busy = false;
     const loop = async () => {
+      if (busy) return;
+      busy = true;
       await refreshDshStatus();
+      busy = false;
       if (stopped) return;
-      timer = setTimeout(loop, document.hasFocus() ? POLL_FOCUSED_MS : POLL_BLURRED_MS);
+      timer = setTimeout(loop, pollDeliveries() ? 1200 : document.hasFocus() ? POLL_FOCUSED_MS : POLL_BLURRED_MS);
     };
     const onFocus = () => {
       clearTimeout(timer);
       void loop();
     };
+    const onSend = () => {
+      if (busy) return;
+      clearTimeout(timer);
+      timer = setTimeout(loop, 600);
+    };
     void loop();
+    window.addEventListener('mermind-dsh-sent', onSend);
     window.addEventListener('focus', onFocus);
     return () => {
       stopped = true;
+      unsubscribe();
       clearTimeout(timer);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('mermind-dsh-sent', onSend);
     };
   }, []);
-}
-
-/** Send the active tab's Mermaid code and its images to the session shown in DSH. */
-export async function sendActiveTabToDsh(): Promise<void> {
-  const store = useAppStore.getState();
-  const dict = getDict(store.lang);
-  const api = window.mermindAPI?.dsh;
-  if (!api || store.dshSending) return;
-  const tab = getActiveTab(store);
-  store.setDshSending(true);
-  try {
-    const result = await api.send({
-      text: tab.code,
-      images: tab.attachments.map(({ name, mediaType, data }) => ({ name, mediaType, data })),
-    });
-    if (!result.ok) {
-      store.showToast(describeDshFailure(dict, result), ERROR_TOAST_MS);
-      return;
-    }
-    const title = sessionLabel(dict, result.title);
-    const count = tab.attachments.length;
-    store.showToast(count > 0 ? fmt(dict.dsh.sentWithImages, { title, count }) : fmt(dict.dsh.sent, { title }));
-    // Like the DSH composer, delivered images leave the draft; the diagram stays for further edits.
-    useAppStore.getState().clearAttachments(tab.id);
-  } finally {
-    useAppStore.getState().setDshSending(false);
-    void refreshDshStatus();
-  }
 }
 
 /** Add images to the active tab and report what was skipped. */

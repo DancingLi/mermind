@@ -43,6 +43,7 @@ const api: MermindAPI = {
   },
   dsh: {
     getStatus: () => ipcRenderer.invoke('mermind:dsh-status'),
+    command: (request) => ipcRenderer.invoke('mermind:dsh-command', request),
     send: (request) => ipcRenderer.invoke('mermind:dsh-send', request),
     pickImages: () => ipcRenderer.invoke('mermind:dsh-pick-images'),
     openOutput: (args) => ipcRenderer.invoke('mermind:dsh-open-output', args),

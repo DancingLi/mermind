@@ -51,7 +51,7 @@
   - 原生读写 `.mmd` / `.mermaid` 文件（支持拖放打开、最近文件、多标签与本地草稿自动恢复），支持从 `.md` 文档提取 Mermaid 代码块导入。
   - 导出 **SVG 矢量图、高分 PNG（1x/2x/3x）、横版 A4 PDF、Markdown 大纲**，以及一键复制纯 Mermaid 或 Markdown 代码块。
 - **中英双语 & 双平台桌面端**：默认简体中文，一键切换 English；提供 macOS（Apple Silicon & Intel）与 Windows 原生安装包。
-- **一键发送到 DSH（DeepSeek Harness）**：工具栏「发送到 DSH」把当前导图的 Mermaid 源码连同附加的图片，直接发送到 DSH 当前显示的会话；图片可通过「图片」按钮选择，也可直接粘贴或拖入窗口。DSH 的回复写入与会话标题同名的 Markdown 文件，点击状态栏的「DSH · 会话名」即可打开。需要在 DSH 中安装 `dsh-mermind-bridge` 插件。
+- **DSH 会话与回复回填**。每张图可跟随、固定或新建会话。支持发送整图、选中分支、分支及祖先、上次发送后的变更，或请 DSH 扩展分支。可在德语历史面板预览回复、选择回填内容，并一步撤销。
 
 ---
 
@@ -73,7 +73,7 @@
 | `Cmd/Ctrl + O` / `Shift + O` | 打开 `.mmd` 文件 / 从 Markdown 导入 |
 | `Cmd/Ctrl + E` | 打开导出弹窗（SVG / PNG / PDF / Markdown） |
 | `Cmd/Ctrl + 0` | 画布居中自适应缩放 |
-| `Cmd/Ctrl + Shift + Enter` | 把当前导图（含图片）发送到 DSH 当前显示的会话 |
+| `Cmd/Ctrl + Shift + Enter` | 将整图和附件发到本图指定的 DSH 会话 |
 | `Cmd/Ctrl + V`（剪贴板为图片时） | 添加为发送附件 |
 | `Cmd/Ctrl + /` | 查看快捷键指南 |
 
@@ -87,6 +87,25 @@
 - **macOS (Intel)**：`Mermind-<version>-mac-x64.dmg`
 - **Windows (64-bit 安装版)**：`Mermind-<version>-win-x64-Setup.exe`
 - **Windows (64-bit 免安装便携版)**：`Mermind-<version>-win-x64-Portable.exe`
+
+Windows 安装版在启动后检查 GitHub 正式发布，自动下载并在退出时安装。便携版和 macOS 版可检查并下载新版，仍需手动替换或安装。跨电脑使用时，各设备先安装一次。
+
+## DSH
+
+Mermind 0.2.0 需要在同一台电脑上启用 [Mermind 桥接 0.4.0 或更高版本](https://github.com/DancingLi/dsh-mermind-bridge)。在 DSH 的「插件 → 添加插件」中使用以下地址。已有本地目录版的用户请先记下输出设置，在插件管理器移除旧版，再用此地址安装并启用。
+
+```text
+git+https://github.com/DancingLi/dsh-mermind-bridge.git#ec45cd2f1b4a7c6f631d575dd9f0dbe5915490e6
+```
+
+该地址固定到本次已测试的提交。桥接会定期检查正式版本，由支持 Git 更新的 DSH 宿主升级。本地目录和分支名安装不会自动跟随。原始令牌、绑定和历史只在本机保存，其他设备需要独立配置。
+
+1. **选会话**。在 DSH 打开普通会话，点击 Mermind 工具栏的 **DSH ▾**。**DSH folgen** 跟随当前会话，**Aktuelle Sitzung anheften** 将其固定到这张图，**Neue Sitzung** 在 DSH 当前工作区创建并绑定新会话。
+2. **选范围**。在 **Inhalt** 选择整图、选中分支、分支连同祖先、相对上次成功投递的源码变更或请求扩展分支。发送前核对 **Empfänger** 和 **Vorschau**。纸飞机和快捷键直接发送整图。选图、粘贴或拖入的图片会随消息一起发送。
+3. **查进度**。点击底部 **DSH** 打开 **Sendeverlauf**。可查看实际接收会话、发送内容、回复和保存状态，并打开会话或输出文件。回执不确定时用 **Empfang prüfen**，原请求重试会复用标识。**Nur Speichern wiederholen** 只补写文件。明确取消或生成失败后可发起新请求。
+4. **回填**。在可解析的思维导图中点击 **In Mindmap übernehmen**，可补充子节点、新建分支或插入为一个文本节点。勾选要保留的内容，展开 **Quelltext vergleichen** 核对源码，点击 **Auswahl übernehmen**。发送后改过导图时需重新确认目标。`Ctrl/Cmd + Z` 一步撤销。其他类型的图表仍可发送、查看和复制回复。
+
+发送状态和历史界面固定为德语。文件名、会话名、原文和回复保留原语言。历史按文件路径或草稿标识存储在本机 IndexedDB，保留最近 30 条及未完成或待确认的记录，含源码快照和回复。令牌和图片数据不会写入历史。重启后需重新附加图片才能再次发送包含图片的内容。
 
 ### 首次打开安全提示说明（开源未签名构建）
 
@@ -117,9 +136,10 @@ npm run dev
 npm run typecheck
 npm test
 
-# 4. 在 Electron 中检查 XY 图的柱子对比度、主题覆盖和预览尺寸
-npm run build:renderer
+# 4. 构建后在 Electron 中检查 XY 图，以及 DSH 发送、德语历史与回填
+npm run build
 npm run test:xychart
+npm run test:dsh
 
 # 5. 打包生产安装包
 npm run dist:mac    # macOS arm64 & x64 .dmg

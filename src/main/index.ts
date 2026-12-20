@@ -2,10 +2,10 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ExportFileRequest, FilePayload, SaveFileResult } from '../shared/types';
-import type { DshSendRequest } from '../shared/dshBridge';
+import type { DshCommand, DshSendRequest } from '../shared/dshBridge';
 import { extractMermaidBlocksFromMarkdown } from '../shared/mermaid/markdown';
 import { AppUpdateController } from './updater';
-import { getDshStatus, readImageFiles, resolveOutputPath, sendToDsh } from './dshBridge';
+import { dshCommand, getDshStatus, readImageFiles, resolveOutputPath, sendToDsh } from './dshBridge';
 
 let mainWindow: BrowserWindow | null = null;
 let pendingOpenPaths: string[] = [];
@@ -171,7 +171,7 @@ function buildAppMenu(): void {
         },
         { type: 'separator' },
         {
-          label: 'Send to DSH',
+          label: 'Gesamtes Diagramm an DSH senden',
           accelerator: 'CmdOrCtrl+Shift+Enter',
           click: () => sendMenuAction('send-to-dsh'),
         },
@@ -452,6 +452,7 @@ function registerIpcHandlers(): void {
     },
   );
 
+  ipcMain.handle('mermind:dsh-command', (_e, request: DshCommand) => dshCommand(request));
   ipcMain.handle('mermind:dsh-status', () => getDshStatus());
   ipcMain.handle('mermind:dsh-send', (_e, request: DshSendRequest) => sendToDsh(request));
   ipcMain.handle('mermind:dsh-pick-images', async () => {

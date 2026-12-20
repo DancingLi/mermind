@@ -1,32 +1,30 @@
 import React from 'react';
-import { ImagePlus, Loader2, Send, X } from 'lucide-react';
+import { ChevronDown, ImagePlus, Loader2, Send, X } from 'lucide-react';
 import { getActiveTab, useAppStore } from '../store/useAppStore';
-import { fmt, getDict } from '../i18n';
+import { getDict } from '../i18n';
 import {
   attachFromPicker,
-  describeDshFailure,
   sendActiveTabToDsh,
-  sessionLabel,
 } from '../dsh/dshActions';
+
+import { connectionError, empty, label, phases, showPanel, targetOf, useHistory } from '../dsh/history';
 
 const btnCls =
   'inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-xs font-medium text-[var(--mm-text)] transition hover:bg-[var(--mm-surface-muted)] disabled:opacity-35 disabled:pointer-events-none';
 
-/** Toolbar pair: attach images, then send the diagram to the session shown in DSH. */
+/** Attach images, send to the configured recipient or preview a subset. */
 export const DshToolbarControls: React.FC = () => {
   const lang = useAppStore((s) => s.lang);
   const status = useAppStore((s) => s.dshStatus);
   const sending = useAppStore((s) => s.dshSending);
   const attachmentCount = useAppStore((s) => getActiveTab(s).attachments.length);
   const dict = getDict(lang);
+  const tabId = useAppStore(s => s.activeTabId);
+  const map = useHistory(s => s.maps[tabId] ?? empty);
   if (!window.mermindAPI?.dsh) return null;
-
-  const target = status?.ok ? status.target : null;
-  const tooltip = target
-    ? `${dict.dsh.sendTip}\n${fmt(dict.dsh.sendTarget, { title: sessionLabel(dict, target.title) })}`
-    : status && !status.ok
-      ? `${dict.dsh.sendTip}\n${describeDshFailure(dict, status)}`
-      : dict.dsh.sendTip;
+  const target = targetOf(status, map);
+  const problem = connectionError(status, map);
+  const tooltip = problem || `Gesamtes Diagramm senden · ${target && label(target)} (Strg/⌘ + Umschalt + Eingabe)`;
 
   return (
     <>
@@ -43,13 +41,17 @@ export const DshToolbarControls: React.FC = () => {
       <button
         type="button"
         onClick={() => void sendActiveTabToDsh()}
-        disabled={sending}
+        disabled={sending || !!problem}
         title={tooltip}
-        aria-label={sending ? dict.dsh.sending : dict.dsh.send}
+        aria-label={sending ? phases.sending : tooltip}
+        lang="de"
         aria-busy={sending}
         className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60"
       >
         {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+      </button>
+      <button type="button" className={btnCls} lang="de" title="Sitzung und Sendeoptionen" aria-label="Sitzung und Sendeoptionen" onClick={() => showPanel('send')}>
+        DSH <ChevronDown size={14} />
       </button>
     </>
   );
@@ -103,45 +105,25 @@ export const AttachmentTray: React.FC = () => {
   );
 };
 
-/** Status bar item: which DSH session a send goes to; clicking opens its reply file. */
+/** A send is acknowledged before generation, and writing is a separate step. */
 export const DshStatusIndicator: React.FC = () => {
-  const lang = useAppStore((s) => s.lang);
-  const status = useAppStore((s) => s.dshStatus);
-  const showToast = useAppStore((s) => s.showToast);
-  const dict = getDict(lang);
-  const api = window.mermindAPI?.dsh;
-  if (!api || status === null) return null;
-
-  let dot = 'bg-slate-400';
-  let label = dict.dsh.statusOffline;
-  let title = '';
-  if (status.ok && status.target) {
-    dot = 'bg-emerald-500';
-    label = fmt(dict.dsh.statusConnected, { title: sessionLabel(dict, status.target.title) });
-    title = status.outputFile ? fmt(dict.dsh.openOutputTip, { file: status.outputFile }) : '';
-  } else if (status.ok) {
-    dot = 'bg-amber-500';
-    label = dict.dsh.statusNoSession;
-  } else {
-    if (status.code === 'not-installed') label = dict.dsh.statusNotInstalled;
-    title = describeDshFailure(dict, status);
-  }
-
-  const openOutput = async () => {
-    if (!status.ok) return;
-    const opened = await api.openOutput({ outputFile: status.outputFile, outputDir: status.outputDir });
-    if (!opened) showToast(fmt(dict.dsh.openOutputFailed, { file: status.outputFile ?? status.outputDir }));
-  };
-
+  const status = useAppStore(s => s.dshStatus);
+  const tabId = useAppStore(s => s.activeTabId);
+  const map = useHistory(s => s.maps[tabId] ?? empty);
+  if (!window.mermindAPI?.dsh) return null;
+  const target = targetOf(status, map);
+  const problem = connectionError(status, map);
+  const last = map.entries[0];
+  const state = last ? phases[last.phase] : map.pinned ? 'Angeheftet' : 'Verbunden';
+  const caption = problem || `${state} · ${last ? label(last) : target && label(target)}`;
+  const dot = problem || (last && ['uncertain', 'rejected', 'write-failed', 'failed', 'canceled'].includes(last.phase))
+    ? 'bg-amber-500' : last && last.phase !== 'written' ? 'bg-sky-500' : 'bg-emerald-500';
   return (
-    <button
-      type="button"
-      onClick={() => void openOutput()}
-      title={title}
-      className="inline-flex max-w-[260px] items-center gap-1.5 rounded px-1.5 py-0.5 transition hover:bg-[var(--mm-surface-muted)] hover:text-[var(--mm-text)]"
-    >
+    <button lang="de" type="button" onClick={() => showPanel('history')} title={`Sendeverlauf öffnen · ${caption}`}
+      aria-label={`Sendeverlauf öffnen · ${caption}`}
+      className="inline-flex max-w-[270px] items-center gap-1.5 rounded px-1.5 py-0.5 transition hover:bg-[var(--mm-surface-muted)] hover:text-[var(--mm-text)]">
       <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
-      <span className="truncate">{label}</span>
+      <span className="truncate" role="status">DSH · {caption}</span>
     </button>
   );
 };

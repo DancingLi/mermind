@@ -7,6 +7,7 @@ import {
   MAX_DSH_IMAGE_BYTES,
   parseBridgeInfo,
   validateSendRequest,
+  type DshCommand, type DshResponse, type DshPhase,
   type DshBridgeInfo,
   type DshFailure,
   type DshImage,
@@ -48,7 +49,7 @@ async function call(
   let response: Response;
   try {
     response = await fetch(`${bridge.origin}${pathname}`, {
-      method: init.method,
+      method: init.method, redirect: 'error',
       headers: {
         authorization: `Bearer ${bridge.token}`,
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -85,6 +86,9 @@ export async function getDshStatus(): Promise<DshStatus> {
   };
   return {
     ok: true,
+    version: Number(result.body.version ?? 1),
+    canCreate: result.body.canCreate === true,
+    canPrompt: result.body.canPrompt === true,
     target:
       target && typeof target.sessionId === 'string'
         ? {
@@ -99,14 +103,22 @@ export async function getDshStatus(): Promise<DshStatus> {
 }
 
 export async function sendToDsh(request: DshSendRequest): Promise<DshSendResult> {
+  if (!request.clientRequestId || Boolean(request.sessionId) === Boolean(request.expectedSessionId)) return failure('no-session', '');
   const invalid = validateSendRequest(request);
   if (invalid) return invalid;
+  // Fail closed when a bridge was downgraded after the last renderer poll.
+  const status = await getDshStatus();
+  if (!status.ok) return status;
+  if (status.version < 2) return failure('upgrade', '');
+  if (!status.canPrompt) return failure('not-running', '');
   const result = await call(
     '/plugin/mermind-bridge/send',
     {
       method: 'POST',
       body: JSON.stringify({
         text: request.text,
+        clientRequestId: request.clientRequestId,
+        sessionId: request.sessionId, expectedSessionId: request.expectedSessionId,
         images: request.images.map(({ name, mediaType, data }) => ({ name, mediaType, data })),
         clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }),
@@ -114,13 +126,37 @@ export async function sendToDsh(request: DshSendRequest): Promise<DshSendResult>
     SEND_TIMEOUT_MS,
   );
   if (!result.ok) return result;
-  const { sessionId, title, outputFile } = result.body;
+  const { sessionId, requestId, title, outputFile } = result.body;
+  if (sessionId !== (request.sessionId ?? request.expectedSessionId) || requestId !== `mermind-${request.clientRequestId}`) {
+    return failure('failed', '');
+  }
   return {
     ok: true,
-    sessionId: String(sessionId),
+    requestId: String(requestId), sessionId: String(sessionId),
     title: typeof title === 'string' ? title : null,
     outputFile: String(outputFile ?? ''),
   };
+}
+
+export async function dshCommand(command: DshCommand): Promise<DshResponse> {
+  const { action, sessionId } = command;
+  if (!['open', 'create', 'result'].includes(action)) return failure('failed', '');
+  const response = await call(`/plugin/mermind-bridge/${action}`, {
+    method: 'POST', body: JSON.stringify(command),
+  }, 15000);
+  if (!response.ok) return response;
+  const body = response.body;
+  if (typeof body.sessionId !== 'string' || !body.sessionId.startsWith('session-') ||
+      (action !== 'create' && body.sessionId !== sessionId)) return failure('failed', '');
+  if (action === 'result' && (body.requestId !== command.requestId ||
+      !['queued', 'generating', 'completed', 'written', 'write-failed', 'failed', 'canceled'].includes(String(body.phase)))) {
+    return failure('failed', '');
+  }
+  return { ok: true, sessionId: body.sessionId, title: typeof body.title === 'string' ? body.title : null,
+    phase: body.phase as DshPhase | undefined,
+    reply: typeof body.reply === 'string' ? body.reply : undefined,
+    outputFile: typeof body.outputFile === 'string' ? body.outputFile : undefined,
+    outputDir: typeof body.outputDir === 'string' ? body.outputDir : undefined };
 }
 
 /** Read picked image files; unsupported or oversized files are reported by name. */
@@ -145,7 +181,11 @@ export function readImageFiles(filePaths: string[]): { images: DshImage[]; rejec
 
 /** Open the session's reply file, or its folder before the first reply lands. */
 export function resolveOutputPath(outputFile: string | null, outputDir: string | null): string | null {
-  if (outputFile && fs.existsSync(outputFile)) return outputFile;
-  if (outputDir && fs.existsSync(outputDir)) return outputDir;
-  return null;
+  try {
+    if (!outputDir || !path.isAbsolute(outputDir) || !fs.statSync(outputDir).isDirectory()) return null;
+    if (!outputFile) return outputDir;
+    if (path.extname(outputFile).toLowerCase() !== '.md' || !fs.lstatSync(outputFile).isFile() ||
+        fs.realpathSync(path.dirname(outputFile)) !== fs.realpathSync(outputDir)) return null;
+    return outputFile;
+  } catch { return null; }
 }

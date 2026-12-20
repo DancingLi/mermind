@@ -41,11 +41,17 @@ export type DshErrorCode =
   | 'not-running'
   | 'unauthorized'
   | 'no-session'
+  | 'subagent'
+  | 'too-large'
   | 'empty'
   | 'too-many-images'
   | 'bad-image'
   | 'attachment-rejected'
   | 'timeout'
+  | 'target-changed'
+  | 'unknown-request'
+  | 'navigation-unavailable'
+  | 'upgrade'
   | 'failed';
 
 export interface DshFailure {
@@ -55,14 +61,25 @@ export interface DshFailure {
 }
 
 export type DshStatus =
-  | { ok: true; target: DshTarget | null; outputDir: string; outputFile: string | null }
+  | { ok: true; version: number; canCreate: boolean; canPrompt: boolean; target: DshTarget | null; outputDir: string; outputFile: string | null }
   | DshFailure;
 
 export type DshSendResult =
-  | { ok: true; sessionId: string; title: string | null; outputFile: string }
+  | { ok: true; requestId: string; sessionId: string; title: string | null; outputFile: string }
   | DshFailure;
 
+export type DshPhase = 'queued' | 'generating' | 'completed' | 'written' | 'write-failed' | 'canceled' | 'failed';
+export type DshCommand = { action: 'create' | 'open'; sessionId: string }
+  | { action: 'result'; sessionId: string; requestId: string; retryWrite?: boolean };
+export type DshResponse = DshFailure | {
+  ok: true; sessionId: string; title: string | null; phase?: DshPhase; reply?: string;
+  outputFile?: string; outputDir?: string;
+};
+
 export interface DshSendRequest {
+  clientRequestId: string;
+  sessionId?: string;
+  expectedSessionId?: string;
   text: string;
   images: DshImage[];
 }
@@ -113,8 +130,12 @@ export function parseBridgeInfo(raw: string): DshBridgeInfo | { error: 'not-runn
   if (typeof record.token !== 'string' || record.token === '') return { error: 'not-installed' };
   // The plugin writes `origin: null` when DSH shuts down cleanly.
   if (typeof record.origin !== 'string' || !/^https?:\/\//.test(record.origin)) return { error: 'not-running' };
+  let url: URL;
+  try { url = new URL(record.origin); } catch { return { error: 'not-running' }; }
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password ||
+      url.pathname !== '/' || url.search || url.hash) return { error: 'not-running' };
   return {
-    origin: record.origin.replace(/\/+$/, ''),
+    origin: url.origin,
     token: record.token,
     ...(typeof record.outputDir === 'string' ? { outputDir: record.outputDir } : {}),
   };
@@ -123,7 +144,9 @@ export function parseBridgeInfo(raw: string): DshBridgeInfo | { error: 'not-runn
 /** Map a plugin error code (or HTTP status) to Mermind's error vocabulary. */
 export function classifyBridgeError(status: number, code: unknown): DshErrorCode {
   if (status === 401) return 'unauthorized';
-  if (code === 'no-session') return 'no-session';
+  if (code === 'subagent' || code === 'too-large') return code;
+  if (code === 'target-changed' || code === 'unknown-request' || code === 'navigation-unavailable') return code;
+  if (code === 'session/not-found' || code === 'no-session') return 'no-session';
   if (code === 'empty') return 'empty';
   if (code === 'too-many-images') return 'too-many-images';
   if (code === 'bad-image') return 'bad-image';
@@ -136,12 +159,15 @@ export function classifyBridgeError(status: number, code: unknown): DshErrorCode
  * Check a send request before it leaves Mermind.
  * @returns a failure, or null when the request may be sent.
  */
-export function validateSendRequest(request: DshSendRequest): DshFailure | null {
+export function validateSendRequest(request: Pick<DshSendRequest, 'text' | 'images'>): DshFailure | null {
   if (request.text.trim() === '' && request.images.length === 0) {
     return { ok: false, code: 'empty', message: 'nothing to send' };
   }
   if (request.images.length > MAX_DSH_IMAGES) {
     return { ok: false, code: 'too-many-images', message: `at most ${MAX_DSH_IMAGES} images` };
+  }
+  if (request.images.reduce((n, img) => n + img.data.length, new TextEncoder().encode(request.text).length) > 96 * 1024 * 1024) {
+    return { ok: false, code: 'too-large', message: 'request too large' };
   }
   for (const image of request.images) {
     if (!isDshImageType(image.mediaType)) {

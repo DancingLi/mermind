@@ -26,6 +26,12 @@ import type { DiagramThemeId } from '../themes/themes';
 
 export type ViewMode = 'visual' | 'preview';
 
+type HistoryStep = string | Pick<TabDoc, 'code' | 'collapsedUids' | 'selectedNodeId'>;
+
+function historyStep(tab: TabDoc, withView: boolean): HistoryStep {
+  return withView ? { code: tab.code, collapsedUids: tab.collapsedUids, selectedNodeId: tab.selectedNodeId } : tab.code;
+}
+
 export interface TabDoc {
   id: string;
   title: string;
@@ -45,8 +51,8 @@ export interface TabDoc {
   selectedEdgeId?: string;
   selectedSubgraphId?: string;
   editingNodeId?: string;
-  historyPast: string[];
-  historyFuture: string[];
+  historyPast: HistoryStep[];
+  historyFuture: HistoryStep[];
   /** Images sent along with this tab's code to DSH; kept in memory only, too large for drafts. */
   attachments: DshAttachment[];
 }
@@ -341,6 +347,7 @@ interface AppState {
     nextCode: string,
     options?: {
       pushHistory?: boolean;
+      rememberView?: boolean;
       selectNodeId?: string;
       editingNodeId?: string;
       clearSelection?: boolean;
@@ -477,7 +484,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const parsed = parseCodeForTab(nextCode, tab);
       const historyPast =
         pushHistory && tab.code !== nextCode
-          ? [...tab.historyPast.slice(-(MAX_HISTORY - 1)), tab.code]
+          ? [...tab.historyPast.slice(-(MAX_HISTORY - 1)), historyStep(tab, !!options.rememberView)]
           : tab.historyPast;
 
       let nextCollapsed = tab.collapsedUids;
@@ -533,10 +540,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { tabs, activeTabId } = get();
     const nextTabs = tabs.map((tab) => {
       if (tab.id !== activeTabId || tab.historyPast.length === 0) return tab;
-      const previous = tab.historyPast[tab.historyPast.length - 1];
+      const step = tab.historyPast[tab.historyPast.length - 1];
+      const previous = typeof step === 'string' ? step : step.code;
       const parsed = parseCodeForTab(previous, tab);
       return {
         ...tab,
+        ...(typeof step !== 'string' && step),
         code: previous,
         detection: parsed.detection,
         mindmapAst: parsed.mindmapAst,
@@ -547,7 +556,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         networkAst: parsed.networkAst,
         parseError: parsed.parseError,
         historyPast: tab.historyPast.slice(0, -1),
-        historyFuture: [tab.code, ...tab.historyFuture.slice(0, MAX_HISTORY - 1)],
+        historyFuture: [historyStep(tab, typeof step !== 'string'), ...tab.historyFuture.slice(0, MAX_HISTORY - 1)],
         editingNodeId: undefined,
       };
     });
@@ -559,10 +568,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { tabs, activeTabId } = get();
     const nextTabs = tabs.map((tab) => {
       if (tab.id !== activeTabId || tab.historyFuture.length === 0) return tab;
-      const next = tab.historyFuture[0];
+      const step = tab.historyFuture[0];
+      const next = typeof step === 'string' ? step : step.code;
       const parsed = parseCodeForTab(next, tab);
       return {
         ...tab,
+        ...(typeof step !== 'string' && step),
         code: next,
         detection: parsed.detection,
         mindmapAst: parsed.mindmapAst,
@@ -572,7 +583,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         orgchartAst: parsed.orgchartAst,
         networkAst: parsed.networkAst,
         parseError: parsed.parseError,
-        historyPast: [...tab.historyPast.slice(-(MAX_HISTORY - 1)), tab.code],
+        historyPast: [...tab.historyPast.slice(-(MAX_HISTORY - 1)), historyStep(tab, typeof step !== 'string')],
         historyFuture: tab.historyFuture.slice(1),
         editingNodeId: undefined,
       };
