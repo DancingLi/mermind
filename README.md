@@ -136,10 +136,11 @@ npm run dev
 npm run typecheck
 npm test
 
-# 4. 构建后在 Electron 中检查 XY 图，以及 DSH 发送、德语历史与回填
+# 4. 构建后在 Electron 中检查 XY 图，DSH 发送、德语历史与回填，以及工具栏布局
 npm run build
 npm run test:xychart
 npm run test:dsh
+npm run test:toolbar
 
 # 5. 打包生产安装包
 npm run dist:mac    # macOS arm64 & x64 .dmg

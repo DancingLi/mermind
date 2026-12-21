@@ -28,7 +28,13 @@ export const DshToolbarControls: React.FC = () => {
 
   return (
     <>
-      <button type="button" onClick={() => void attachFromPicker()} title={dict.dsh.attachTip} className={btnCls}>
+      <button
+        type="button"
+        data-toolbar-control="attach-image"
+        onClick={() => void attachFromPicker()}
+        title={dict.dsh.attachTip}
+        className={btnCls}
+      >
         <ImagePlus className="h-3.5 w-3.5" />
         <span className="hidden lg:inline">{dict.dsh.attach}</span>
         {attachmentCount > 0 && (
@@ -40,6 +46,7 @@ export const DshToolbarControls: React.FC = () => {
       {/* Icon only; the tooltip names the target session and screen readers get the label. */}
       <button
         type="button"
+        data-toolbar-control="send-dsh"
         onClick={() => void sendActiveTabToDsh()}
         disabled={sending || !!problem}
         title={tooltip}
@@ -50,7 +57,15 @@ export const DshToolbarControls: React.FC = () => {
       >
         {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
       </button>
-      <button type="button" className={btnCls} lang="de" title="Sitzung und Sendeoptionen" aria-label="Sitzung und Sendeoptionen" onClick={() => showPanel('send')}>
+      <button
+        type="button"
+        data-toolbar-control="dsh-options"
+        className={btnCls}
+        lang="de"
+        title="Sitzung und Sendeoptionen"
+        aria-label="Sitzung und Sendeoptionen"
+        onClick={() => showPanel('send')}
+      >
         DSH <ChevronDown size={14} />
       </button>
     </>

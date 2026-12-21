@@ -63,6 +63,8 @@ jobs:
         run: npm run test:xychart
       - name: Verify DSH delivery, German history and mindmap edits in Electron
         run: npm run test:dsh
+      - name: Verify toolbar layout in Electron
+        run: npm run test:toolbar
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:

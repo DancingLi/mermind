@@ -128,7 +128,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     'inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-xs font-medium text-[var(--mm-text)] transition hover:bg-[var(--mm-surface-muted)] disabled:opacity-35 disabled:pointer-events-none';
 
   return (
-    <div className="flex h-11 shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-b border-[var(--mm-border)] bg-[var(--mm-surface)] px-2.5">
+    <div
+      data-toolbar="main"
+      className="flex h-11 shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-b border-[var(--mm-border)] bg-[var(--mm-surface)] px-2.5"
+    >
       {/* Left: File, History, Panel & Mode */}
       <div className="flex shrink-0 items-center gap-0.5">
         <button
@@ -208,12 +211,46 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </button>
       </div>
 
+      {/* Moved left of the view mode switch: Export, image / DSH send, compact display */}
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          data-toolbar-control="export"
+          onClick={() => setExportModalOpen(true)}
+          title={`${dict.toolbar.export} (Cmd/Ctrl+E)`}
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white shadow-xs transition hover:bg-blue-700"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>{dict.toolbar.export}</span>
+        </button>
+
+        <DshToolbarControls />
+
+        {supportsFullText && viewMode === 'visual' && (
+          <button
+            type="button"
+            data-toolbar-control="full-text"
+            onClick={toggleFullTextLabels}
+            aria-pressed={fullTextLabels}
+            title={fullTextLabels ? dict.toolbar.fullTextOnTip : dict.toolbar.fullTextOffTip}
+            className={[
+              btnCls,
+              fullTextLabels ? 'bg-[var(--mm-accent-soft)] text-[var(--mm-accent)]' : '',
+            ].join(' ')}
+          >
+            <WrapText className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{dict.toolbar.fullText}</span>
+          </button>
+        )}
+      </div>
+
       {/* Center: Diagram-Specific Visual Tools + View Mode Switch */}
       <div className="flex shrink-0 items-center gap-1">
         {!isOther && (
           <div className="flex items-center rounded-lg border border-[var(--mm-border)] bg-[var(--mm-surface-muted)] p-0.5 text-[11px]">
             <button
               type="button"
+              data-toolbar-control="view-visual"
               onClick={() => setViewMode('visual')}
               className={[
                 'inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition',
@@ -227,6 +264,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             </button>
             <button
               type="button"
+              data-toolbar-control="view-preview"
               onClick={() => setViewMode('preview')}
               className={[
                 'inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition',
@@ -643,7 +681,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         )}
       </div>
 
-      {/* Right: Search, Theme, Export, UI Controls */}
+      {/* Right: Search, Theme, UI Controls */}
       <div className="flex shrink-0 items-center gap-1">
         {!isOther && viewMode === 'visual' && (
           <button
@@ -657,22 +695,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           >
             <Search className="h-3.5 w-3.5" />
             <span className="hidden xl:inline">{dict.find.button}</span>
-          </button>
-        )}
-
-        {supportsFullText && viewMode === 'visual' && (
-          <button
-            type="button"
-            onClick={toggleFullTextLabels}
-            aria-pressed={fullTextLabels}
-            title={fullTextLabels ? dict.toolbar.fullTextOnTip : dict.toolbar.fullTextOffTip}
-            className={[
-              btnCls,
-              fullTextLabels ? 'bg-[var(--mm-accent-soft)] text-[var(--mm-accent)]' : '',
-            ].join(' ')}
-          >
-            <WrapText className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{dict.toolbar.fullText}</span>
           </button>
         )}
 
@@ -699,18 +721,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         >
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
-
-        <button
-          type="button"
-          onClick={() => setExportModalOpen(true)}
-          title={`${dict.toolbar.export} (Cmd/Ctrl+E)`}
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white shadow-xs transition hover:bg-blue-700"
-        >
-          <Download className="h-3.5 w-3.5" />
-          <span>{dict.toolbar.export}</span>
-        </button>
-
-        <DshToolbarControls />
 
         <div className="mx-0.5 h-4 w-px bg-[var(--mm-border)]" />
 
